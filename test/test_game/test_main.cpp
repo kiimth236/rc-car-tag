@@ -53,6 +53,19 @@ struct Pair {
   }
 };
 
+// 추격차 1번이 판 1 게임 중 (도주차 2번 참가, 상태 알림은 직접 넣음)
+static Game playingChaser(uint8_t runners = kMe) {
+  Game c(Role::Chaser, 1);
+  c.setMode(UiMode::Lobby);
+  for (uint8_t i = 2; i <= 4; i++)
+    if (runners & (1 << i)) c.onMessage(status(i, Role::Runner, Phase::Idle, 0), 0);
+  c.onStartPressed(0);
+  for (uint32_t t = 10; t <= 3100; t += 10) c.tick(t);
+  for (uint8_t i = 2; i <= 4; i++)
+    if (runners & (1 << i)) c.onMessage(status(i, Role::Runner, Phase::Playing, 1), 3100);
+  return c;
+}
+
 void test_idle_allows_driving() {
   Game g(Role::Runner, 2);
   TEST_ASSERT_EQUAL(Phase::Idle, g.phase());
@@ -73,13 +86,15 @@ void test_start_countdown_then_playing() {
   TEST_ASSERT_TRUE(p.chaser.onStartPressed(p.now));
   TEST_ASSERT_EQUAL(Phase::Countdown, p.chaser.phase());
   TEST_ASSERT_FALSE(p.chaser.motorsEnabled(p.now));
+  TEST_ASSERT_FALSE(p.chaser.hallArmed());  // 카운트다운 중에는 센서 안 씀
   p.step(100);
   TEST_ASSERT_EQUAL(Phase::Countdown, p.runner.phase());
   TEST_ASSERT_EQUAL_UINT16(1, p.runner.round());
   p.step(3000);
   TEST_ASSERT_EQUAL(Phase::Playing, p.chaser.phase());
   TEST_ASSERT_EQUAL(Phase::Playing, p.runner.phase());
-  TEST_ASSERT_TRUE(p.runner.hallArmed());
+  TEST_ASSERT_TRUE(p.chaser.hallArmed());   // 센서는 추격차 앞에만
+  TEST_ASSERT_FALSE(p.runner.hallArmed());  // 도주차는 센서 없음
   TEST_ASSERT_TRUE(p.runner.motorsEnabled(p.now));
 }
 void test_start_repeats_for_300ms() {
@@ -110,13 +125,20 @@ void test_catch_stops_both_and_chaser_resumes_after_1s() {
   TEST_ASSERT_EQUAL_UINT8(0b1100, p.chaser.participantsMask(p.now));
   p.step(3200);
   p.chaser.onMessage(status(3, Role::Runner, Phase::Playing, 1), p.now);
-  p.runner.onHallTriggered(p.now);
-  TEST_ASSERT_TRUE(p.runner.takeBrake());
-  TEST_ASSERT_FALSE(p.runner.motorsEnabled(p.now));
-  p.step(20);
-  p.chaser.onMessage(status(3, Role::Runner, Phase::Playing, 1), p.now);
+  p.chaser.onHallTriggered(p.now);  // 추격차 앞 센서가 자석을 봄 → 누구인지 고르기
+  TEST_ASSERT_TRUE(p.chaser.picking());
   TEST_ASSERT_TRUE(p.chaser.takeBrake());
   TEST_ASSERT_FALSE(p.chaser.motorsEnabled(p.now));
+  TEST_ASSERT_EQUAL(LedPattern::ChaserLocked, p.chaser.led(p.now));
+  TEST_ASSERT_TRUE(p.runner.motorsEnabled(p.now));  // 고르기 전에는 도주차는 그대로
+  TEST_ASSERT_TRUE(p.chaser.onPick(2, p.now));
+  TEST_ASSERT_FALSE(p.chaser.picking());
+  TEST_ASSERT_FALSE(p.chaser.motorsEnabled(p.now));  // 잡은 뒤 1초 잠금
+  p.step(20);
+  p.chaser.onMessage(status(3, Role::Runner, Phase::Playing, 1), p.now);
+  TEST_ASSERT_TRUE(p.runner.caught());
+  TEST_ASSERT_TRUE(p.runner.takeBrake());
+  TEST_ASSERT_FALSE(p.runner.motorsEnabled(p.now));
   TEST_ASSERT_EQUAL(LedPattern::ChaserLocked, p.chaser.led(p.now));
   for (int i = 0; i < 10; i++) { p.step(100); p.chaser.onMessage(status(3, Role::Runner, Phase::Playing, 1), p.now); }
   TEST_ASSERT_EQUAL(Phase::Playing, p.chaser.phase());
@@ -124,59 +146,40 @@ void test_catch_stops_both_and_chaser_resumes_after_1s() {
   TEST_ASSERT_FALSE(p.runner.motorsEnabled(p.now));   // 도주차는 계속 정지
   TEST_ASSERT_EQUAL(LedPattern::Caught, p.runner.led(p.now));
 }
-void test_caught_resent_until_ack() {
+void test_pick_sends_status_right_away() {
+  Game c = playingChaser(0b1100);
+  c.tick(3100);
+  drain(c, MsgType::Status);
+  c.onHallTriggered(3105);
+  TEST_ASSERT_TRUE(c.onPick(2, 3110));
+  Message last;
+  TEST_ASSERT_EQUAL_INT(1, drain(c, MsgType::Status, &last));  // 200ms 를 기다리지 않음
+  TEST_ASSERT_EQUAL_UINT8(kMe, last.caughtMask);
+  TEST_ASSERT_EQUAL_UINT8((uint8_t)Phase::Playing, last.phase);
+}
+void test_runner_never_sends_caught() {
   Game r(Role::Runner, 2);
   r.setMode(UiMode::Lobby);
   r.onMessage(startMsg(0), 0);
   Message chaserStatus = status(1, Role::Chaser, Phase::Playing, 1, false, kMe);
   r.onMessage(chaserStatus, 0);
   r.tick(0);
-  drain(r, MsgType::Caught);
-  r.onHallTriggered(10);
+  TEST_ASSERT_EQUAL(Phase::Playing, r.phase());
+  TEST_ASSERT_FALSE(r.hallArmed());
+  r.onHallTriggered(10);  // 도주차는 센서가 없음 → 불려도 아무 일 없음
+  TEST_ASSERT_FALSE(r.caught());
+  TEST_ASSERT_FALSE(r.takeBrake());
+  TEST_ASSERT_TRUE(r.motorsEnabled(10));
   int n = drain(r, MsgType::Caught);
-  for (uint32_t t = 20; t <= 210; t += 10) { r.tick(t); r.onMessage(chaserStatus, t); n += drain(r, MsgType::Caught); }
-  TEST_ASSERT_TRUE(n >= 4);
-  Message ack = makeMessage(MsgType::Ack, 1, 1);
-  ack.role = (uint8_t)Role::Chaser; ack.target = 2;
-  r.onMessage(ack, 220);
-  int after = 0;
-  for (uint32_t t = 230; t <= 600; t += 10) { r.tick(t); r.onMessage(chaserStatus, t); after += drain(r, MsgType::Caught); }
-  TEST_ASSERT_EQUAL_INT(0, after);
+  for (uint32_t t = 20; t <= 600; t += 10) { r.tick(t); r.onMessage(chaserStatus, t); n += drain(r, MsgType::Caught); }
+  TEST_ASSERT_EQUAL_INT(0, n);
 }
-void test_duplicate_caught_acked_once_counted() {
-  Game c(Role::Chaser, 1);
-  c.setMode(UiMode::Lobby);
-  c.onMessage(status(2, Role::Runner, Phase::Idle, 0), 0);
-  c.onMessage(status(3, Role::Runner, Phase::Idle, 0), 0);
-  TEST_ASSERT_TRUE(c.onStartPressed(0));
-  for (uint32_t t = 10; t <= 3100; t += 10) c.tick(t);
-  c.onMessage(status(2, Role::Runner, Phase::Playing, 1), 3100);
-  c.onMessage(status(3, Role::Runner, Phase::Playing, 1), 3100);
+void test_chaser_ignores_caught_message() {
+  Game c = playingChaser(0b1100);
   drain(c, MsgType::Ack);
-  Message caught = makeMessage(MsgType::Caught, 2, 1);
+  Message caught = makeMessage(MsgType::Caught, 2, 1);  // 옛 펌웨어 도주차가 보낸 CAUGHT
   caught.role = (uint8_t)Role::Runner;
   c.onMessage(caught, 3110);
-  TEST_ASSERT_TRUE(c.takeBrake());
-  c.onMessage(caught, 3160);
-  c.onMessage(caught, 3210);
-  TEST_ASSERT_FALSE(c.takeBrake());                // 두 번 멈추지 않음
-  TEST_ASSERT_EQUAL_INT(3, drain(c, MsgType::Ack)); // ACK는 매번
-  c.tick(3220);
-  TEST_ASSERT_EQUAL(Phase::Playing, c.phase());     // 3번이 남아 있어 끝나지 않음
-}
-void test_old_round_caught_ignored() {
-  Game c(Role::Chaser, 1);
-  c.setMode(UiMode::Lobby);
-  c.onMessage(status(2, Role::Runner, Phase::Idle, 0), 0);
-  TEST_ASSERT_TRUE(c.onStartPressed(0));
-  for (uint32_t t = 10; t <= 3100; t += 10) c.tick(t);
-  c.onMessage(status(2, Role::Runner, Phase::Playing, 1), 3100);
-  TEST_ASSERT_EQUAL(Phase::Playing, c.phase());
-  TEST_ASSERT_EQUAL_UINT8(kMe, c.participantsMask(3100));  // 2번은 이번 판 참가
-  drain(c, MsgType::Ack);
-  Message old = makeMessage(MsgType::Caught, 2, 0);  // 참가 차지만 지난 판 CAUGHT
-  old.role = (uint8_t)Role::Runner;
-  c.onMessage(old, 3110);
   TEST_ASSERT_FALSE(c.takeBrake());
   TEST_ASSERT_EQUAL_INT(0, drain(c, MsgType::Ack));
   TEST_ASSERT_EQUAL_UINT8(0, c.caughtMask());
@@ -188,7 +191,8 @@ void test_all_caught_ends_game_and_start_restarts() {
   p.step(500);
   TEST_ASSERT_TRUE(p.chaser.onStartPressed(p.now));
   p.step(3300);
-  p.runner.onHallTriggered(p.now);
+  p.chaser.onHallTriggered(p.now);
+  p.chaser.onPick(2, p.now);
   p.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, p.chaser.phase());
   TEST_ASSERT_EQUAL(Phase::Over, p.runner.phase());
@@ -224,9 +228,10 @@ void test_menu_runner_not_eligible() {
   uint32_t t = 3100;
   c.onMessage(status(2, Role::Runner, Phase::Playing, 1), t);
   c.onMessage(menu4, t);
-  Message caught = makeMessage(MsgType::Caught, 2, 1);
-  caught.role = (uint8_t)Role::Runner;
-  c.onMessage(caught, t + 10);
+  c.onHallTriggered(t + 10);
+  TEST_ASSERT_EQUAL_UINT8(kMe, c.pickCandidates());  // 4번은 고르기 버튼에도 없음
+  TEST_ASSERT_FALSE(c.onPick(4, t + 10));
+  TEST_ASSERT_TRUE(c.onPick(2, t + 10));
   c.onMessage(menu4, t + 10);
   c.tick(t + 20);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());  // 4번은 참가가 아니라 2번만 잡혀도 끝
@@ -265,6 +270,24 @@ static Game playingRunner(uint32_t now) {
   r.tick(now);
   return r;
 }
+// 추격차가 2번을 잡았다고 알려 줌 (판 1 게임 중)
+static void caughtByChaser(Game& r, uint32_t now) {
+  Message s = status(1, Role::Chaser, Phase::Playing, 1, false, kMe);
+  s.caughtMask = kMe;
+  r.onMessage(s, now);
+}
+void test_runner_brakes_when_its_bit_appears() {
+  Game r = playingRunner(0);
+  r.takeBrake();
+  TEST_ASSERT_TRUE(r.motorsEnabled(10));
+  caughtByChaser(r, 10);
+  TEST_ASSERT_TRUE(r.caught());
+  TEST_ASSERT_TRUE(r.takeBrake());
+  TEST_ASSERT_FALSE(r.motorsEnabled(10));
+  TEST_ASSERT_EQUAL(LedPattern::Caught, r.led(10));
+  caughtByChaser(r, 200);
+  TEST_ASSERT_FALSE(r.takeBrake());  // 급정지는 한 번만
+}
 void test_runner_over_returns_idle_when_chaser_lost() {
   Game r = playingRunner(0);
   r.onMessage(status(1, Role::Chaser, Phase::Over, 1, false, kMe), 100);
@@ -276,7 +299,7 @@ void test_runner_over_returns_idle_when_chaser_lost() {
 }
 void test_runner_missed_start_joins_countdown_from_status() {
   Game r = playingRunner(0);
-  r.onHallTriggered(10);
+  caughtByChaser(r, 10);
   TEST_ASSERT_TRUE(r.caught());
   Message cs = status(1, Role::Chaser, Phase::Countdown, 2, false, kMe);  // START 는 못 받고 상태 알림만 받음
   cs.msLeft = 2500;
@@ -291,28 +314,24 @@ void test_runner_missed_start_joins_countdown_from_status() {
 }
 void test_runner_not_in_round_spectates() {
   Game r = playingRunner(0);
-  r.onHallTriggered(10);
-  drain(r, MsgType::Caught);  // 잡힌 순간 보낸 첫 CAUGHT 는 정상
+  caughtByChaser(r, 10);
   r.onMessage(status(1, Role::Chaser, Phase::Playing, 2, false, 1 << 3), 500);  // 다음 판, 3번만 참가
   TEST_ASSERT_EQUAL(Phase::Playing, r.phase());
   TEST_ASSERT_EQUAL_UINT16(2, r.round());
   TEST_ASSERT_TRUE(r.spectating());
   TEST_ASSERT_FALSE(r.caught());
   TEST_ASSERT_FALSE(r.motorsEnabled(500));
-  TEST_ASSERT_FALSE(r.hallArmed());
-  int n = 0;
-  for (uint32_t t = 510; t <= 800; t += 10) { r.tick(t); n += drain(r, MsgType::Caught); }
-  TEST_ASSERT_EQUAL_INT(0, n);  // 지난 판 CAUGHT 를 계속 보내지 않음
-}
-void test_runner_follows_chaser_idle() {
-  Game r = playingRunner(0);
-  r.onHallTriggered(10);
-  drain(r, MsgType::Caught);  // 잡힌 순간 보낸 첫 CAUGHT 는 정상
-  r.onMessage(status(1, Role::Chaser, Phase::Idle, 1, false, kMe), 500);
-  TEST_ASSERT_EQUAL(Phase::Idle, r.phase());
   int n = 0;
   for (uint32_t t = 510; t <= 800; t += 10) { r.tick(t); n += drain(r, MsgType::Caught); }
   TEST_ASSERT_EQUAL_INT(0, n);
+}
+void test_runner_follows_chaser_idle() {
+  Game r = playingRunner(0);
+  caughtByChaser(r, 10);
+  r.onMessage(status(1, Role::Chaser, Phase::Idle, 1, false, kMe), 500);
+  TEST_ASSERT_EQUAL(Phase::Idle, r.phase());
+  TEST_ASSERT_FALSE(r.caught());
+  TEST_ASSERT_TRUE(r.motorsEnabled(500));
 }
 
 void setup() {
@@ -322,15 +341,16 @@ void setup() {
   RUN_TEST(test_runner_missed_start_joins_countdown_from_status);
   RUN_TEST(test_runner_not_in_round_spectates);
   RUN_TEST(test_runner_follows_chaser_idle);
+  RUN_TEST(test_runner_brakes_when_its_bit_appears);
   RUN_TEST(test_idle_allows_driving);
   RUN_TEST(test_runner_ignores_start_button);
   RUN_TEST(test_start_countdown_then_playing);
   RUN_TEST(test_start_repeats_for_300ms);
   RUN_TEST(test_runner_countdown_uses_remaining_ms);
   RUN_TEST(test_catch_stops_both_and_chaser_resumes_after_1s);
-  RUN_TEST(test_caught_resent_until_ack);
-  RUN_TEST(test_duplicate_caught_acked_once_counted);
-  RUN_TEST(test_old_round_caught_ignored);
+  RUN_TEST(test_pick_sends_status_right_away);
+  RUN_TEST(test_runner_never_sends_caught);
+  RUN_TEST(test_chaser_ignores_caught_message);
   RUN_TEST(test_all_caught_ends_game_and_start_restarts);
   RUN_TEST(test_start_ignored_while_playing);
   RUN_TEST(test_menu_runner_not_eligible);

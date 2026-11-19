@@ -14,7 +14,7 @@ constexpr uint8_t PIN_R_EN = PIN_ENA, PIN_R_A = PIN_IN1, PIN_R_B = PIN_IN2;  // 
 constexpr uint8_t PIN_TRIG = 18, PIN_ECHO = 19;             // 초음파 (Echo 는 1k/2k 분압 뒤)
 constexpr uint8_t PIN_LED_R = 21, PIN_LED_G = 22, PIN_LED_B = 23;
 constexpr uint8_t PIN_VBAT = 34;                             // 100k/33k 분압
-constexpr uint8_t PIN_HALL = 36;                             // KY-024 A0 (도주차), 3.3V 로 켬
+constexpr uint8_t PIN_HALL = 36;                             // KY-024 A0 (추격차 앞), 3.3V 로 켬
 // PWM
 constexpr uint8_t CH_MOTOR_L = 0, CH_MOTOR_R = 1, CH_LED_R = 2, CH_LED_G = 3, CH_LED_B = 4;
 constexpr uint32_t MOTOR_PWM_HZ_DEFAULT = 1000;  // L298N 은 느려서 1kHz (점검 프로그램 f 로 바꿈)

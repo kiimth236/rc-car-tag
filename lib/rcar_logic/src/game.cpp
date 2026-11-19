@@ -67,7 +67,7 @@ void Game::beginRound(uint16_t round, Phase p, uint32_t msLeft, uint32_t now) {
   if (p == Phase::Countdown) countdownEnd_ = now + msLeft;
   else gameEnd_ = now + msLeft;
   caught_ = false;
-  awaitingAck_ = false;
+  picking_ = false;
   winner_ = Winner::None;
   overMsLeft_ = 0;
   lockUntil_ = now;
@@ -78,7 +78,7 @@ void Game::beginRound(uint16_t round, Phase p, uint32_t msLeft, uint32_t now) {
 void Game::toIdle() {
   phase_ = Phase::Idle;
   caught_ = false;
-  awaitingAck_ = false;
+  picking_ = false;
   spectating_ = false;
   winner_ = Winner::None;
 }
@@ -173,13 +173,37 @@ bool Game::onStartPressed(uint32_t now) {
   return true;
 }
 
+// 추격차 앞 센서가 자석(도주차)을 봄 → 바로 멈추고 폰에서 누구인지 고르기 (하나만 남아도 자동으로 잡지 않음)
 void Game::onHallTriggered(uint32_t now) {
   if (!hallArmed()) return;
-  caught_ = true;
+  picking_ = true;
+  pickUntil_ = now + cfg_.pickMs;
   brake_ = true;
-  awaitingAck_ = true;
-  nextCaughtResend_ = now + cfg_.resendMs;
-  push(make(MsgType::Caught, now));
+}
+
+uint8_t Game::pickCandidates() const {
+  if (!picking_) return 0;
+  return (uint8_t)(participants_ & ~caughtSet_);
+}
+
+uint32_t Game::pickMsLeft(uint32_t now) const {
+  if (!picking_ || reached(now, pickUntil_)) return 0;
+  return pickUntil_ - now;
+}
+
+bool Game::onPick(uint8_t id, uint32_t now) {
+  if (id < 1 || id > 4 || !(pickCandidates() & carBit(id))) return false;
+  if (reached(now, pickUntil_)) return false;  // 시간이 지난 뒤 늦게 누름
+  picking_ = false;
+  caughtSet_ |= carBit(id);
+  lockUntil_ = now + cfg_.chaserLockMs;
+  push(make(MsgType::Status, now));  // 잡힌 도주차가 빨리 멈추게 200ms 를 기다리지 않고 바로 알림
+  return true;
+}
+
+void Game::onPickCancel(uint32_t now) {
+  (void)now;
+  picking_ = false;  // 아무도 안 잡음, 잠금 없이 바로 다시 달림
 }
 
 void Game::notePeer(const Message& m, uint32_t now) {
@@ -247,12 +271,10 @@ void Game::runnerFollowChaser(const Message& m, uint32_t now) {
     if (phase_ == Phase::Countdown) phase_ = Phase::Playing;
     gameEnd_ = now + m.msLeft;  // 남은 시간은 추격차 기준으로 다시 맞춤
   }
-  if (inRound() && (caughtSet_ & carBit(id_))) {
-    awaitingAck_ = false;  // 추격차가 이미 잡힘으로 앎 → CAUGHT 재전송 중지
-    if (phase_ == Phase::Playing && !caught_) {
-      caught_ = true;  // 꺼진 것으로 쳐져 잡힘 처리된 경우 등
-      brake_ = true;
-    }
+  // 추격차가 폰에서 나를 골랐거나, 꺼진 것으로 쳐져 잡힘 처리됨 → 바로 멈춤
+  if (inRound() && (caughtSet_ & carBit(id_)) && phase_ == Phase::Playing && !caught_) {
+    caught_ = true;
+    brake_ = true;
   }
 }
 
@@ -262,27 +284,9 @@ void Game::onMessage(const Message& m, uint32_t now) {
   MsgType t = (MsgType)m.type;
   Role fromRole = (Role)m.role;
 
-  if (role_ == Role::Runner) {
-    if ((t == MsgType::Status || t == MsgType::Start) && fromRole == Role::Chaser) {
-      runnerFollowChaser(m, now);
-    } else if (t == MsgType::Ack && m.target == id_ && m.round == round_) {
-      awaitingAck_ = false;
-    }
-    return;
-  }
-
-  // 추격차: 이번 판 CAUGHT 는 ACK, 참가 차의 첫 CAUGHT 만 잡힘으로 셈
-  if (t == MsgType::Caught && m.round == round_ && (phase_ == Phase::Playing || phase_ == Phase::Over)) {
-    Message a = make(MsgType::Ack, now);
-    a.target = m.from;
-    push(a);
-    uint8_t b = carBit(m.from);
-    if (phase_ == Phase::Playing && (participants_ & b) && !(caughtSet_ & b)) {
-      caughtSet_ |= b;
-      brake_ = true;
-      lockUntil_ = now + cfg_.chaserLockMs;
-    }
-  }
+  if (role_ == Role::Runner && (t == MsgType::Status || t == MsgType::Start) && fromRole == Role::Chaser)
+    runnerFollowChaser(m, now);
+  // 추격차는 상태만 기록 (잡힘은 추격차 폰에서 고름. CAUGHT·ACK 는 더 쓰지 않음)
 }
 
 void Game::chaserTick(uint32_t now) {
@@ -291,6 +295,7 @@ void Game::chaserTick(uint32_t now) {
     nextStartRepeat_ = now + cfg_.resendMs;
   }
   if (phase_ != Phase::Playing) return;
+  if (picking_ && reached(now, pickUntil_)) picking_ = false;  // 5초 동안 안 누름 → 아무도 안 잡음
   // 꺼진(조용한) 참가 도주차는 잡힌 것으로 침 (급정지·잠금 없음)
   for (uint8_t i = 1; i <= 4; i++) {
     uint8_t b = carBit(i);
@@ -301,10 +306,12 @@ void Game::chaserTick(uint32_t now) {
     overMsLeft_ = msLeft(now);  // 모두 잡음: 끝난 순간 남은 시간을 결과 화면에 그대로 둠
     phase_ = Phase::Over;
     winner_ = Winner::Chaser;
+    picking_ = false;
   } else if (reached(now, gameEnd_)) {
     overMsLeft_ = 0;
     phase_ = Phase::Over;
     winner_ = Winner::Runners;
+    picking_ = false;  // 고르는 중에 시간이 끝나면 고르기도 끝
   }
 }
 
@@ -316,10 +323,6 @@ void Game::tick(uint32_t now) {
   if (role_ == Role::Chaser) {
     chaserTick(now);
   } else {
-    if (awaitingAck_ && reached(now, nextCaughtResend_)) {
-      push(make(MsgType::Caught, now));
-      nextCaughtResend_ = now + cfg_.resendMs;
-    }
     if (phase_ != Phase::Idle && reached(now, lastChaserSeen_ + cfg_.chaserLostMs)) toIdle();
   }
   if (reached(now, nextStatus_)) {
@@ -334,13 +337,16 @@ bool Game::motorsEnabled(uint32_t now) const {
   switch (phase_) {
     case Phase::Idle: return true;
     case Phase::Countdown: return false;
-    case Phase::Playing: return role_ == Role::Chaser ? reached(now, lockUntil_) : inRound() && !caught_;
+    case Phase::Playing:  // 추격차: 고르는 중·잡은 뒤 잠금이면 정지
+      return role_ == Role::Chaser ? !picking_ && reached(now, lockUntil_) : inRound() && !caught_;
     default: return false;
   }
 }
 
 bool Game::hallArmed() const {
-  return role_ == Role::Runner && mode_ == UiMode::Lobby && phase_ == Phase::Playing && inRound() && !caught_;
+  // 센서는 추격차 앞에만 (도주차는 자석만 달고 센서 없음)
+  return role_ == Role::Chaser && mode_ == UiMode::Lobby && phase_ == Phase::Playing && !picking_ &&
+         (participants_ & ~caughtSet_) != 0;
 }
 
 LedPattern Game::led(uint32_t now) const {
@@ -354,7 +360,7 @@ LedPattern Game::led(uint32_t now) const {
   if (spectating_ || phase_ == Phase::Idle) return LedPattern::IdleBlink;
   if (phase_ == Phase::Countdown) return LedPattern::Countdown;
   if (role_ == Role::Runner && caught_) return LedPattern::Caught;
-  if (role_ == Role::Chaser && !reached(now, lockUntil_)) return LedPattern::ChaserLocked;
+  if (role_ == Role::Chaser && (picking_ || !reached(now, lockUntil_))) return LedPattern::ChaserLocked;  // 고르는 중·잡은 뒤 잠금
   return LedPattern::RoleSolid;
 }
 

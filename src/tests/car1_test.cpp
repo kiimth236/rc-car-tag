@@ -1,6 +1,6 @@
 /*
  * =====================================================================
- *  RC카 하드웨어 점검 프로그램 (car1_test)          v2.0  2026-10-17
+ *  RC카 하드웨어 점검 프로그램 (car1_test)          v2.1  2026-11-19
  * =====================================================================
  *  L298N판입니다. 배선 가이드(rc-car-l298n-wiring.html) 12단계 다음에 씁니다.
  *  USB 시리얼 모니터(115200)에서 "명령 글자 + Enter".
@@ -20,7 +20,8 @@
  *    l  LED              b  배터리 측정    c V 배터리 보정 (예: c 7.52)
  *    u  초음파 거리       m  모터 방향      n  최소 듀티      d  주행 데모
  *    s  정지 시험(전압 강하)                 x  모터 정지
- *    g  홀 센서 측정 (도주차)                k  잡힘 기준 저장 (자석 5cm)  예: k / k 35
+ *    g  홀 센서 측정 (추격차 앞)             k  잡힘 기준 저장 (자석 5cm)  예: k / k 35
+ *       (센서는 추격차 앞에만. 도주차는 센서 없이 자석만 4면에 답니다)
  *    r  차 번호·역할      예: r 1 chaser / r 2 runner
  *    f  모터 PWM 주파수   예: f 1000
  *    i  설정 보기 / i reset 초기화
@@ -36,7 +37,7 @@
 #include "settings.h"
 #include "sonar.h"
 
-#define CAR1_TEST_VERSION "v2.0 (2026-10-17, L298N)"
+#define CAR1_TEST_VERSION "v2.1 (2026-11-19, L298N, 추격차 센서)"
 
 constexpr int      DUTY_TEST = 130;        // 방향·동작 시험용 (약 51%)
 constexpr float    TURN_INNER_RATIO = 0.4f;
@@ -252,7 +253,7 @@ void printMenu() {
   Serial.println(" u  초음파 거리          m  모터 방향 (바퀴 띄움)");
   Serial.println(" n  최소 듀티 (바퀴 띄움) d  주행 데모 (바퀴 띄움)");
   Serial.println(" s  정지 시험 (바퀴 잡음) x  모터 정지");
-  Serial.println(" g  홀 센서 측정 (도주차) k  잡힘 기준 저장 (자석 5cm)  예: k / k 35");
+  Serial.println(" g  홀 센서 측정 (추격차 앞) k  잡힘 기준 저장 (자석 5cm)  예: k / k 35");
   Serial.println(" r  차 번호·역할  예: r 1 chaser / r 2 runner");
   Serial.println(" f  모터 PWM 주파수  예: f 1000      i  설정 보기 / i reset");
   Serial.println("================================================================");
@@ -510,7 +511,7 @@ void cmdPins() {
   }
   allStop();
   Serial.println("\n끝. 이 프로그램이 못 보는 전원은 멀티미터로 직접 확인하세요:");
-  Serial.println("  · L298N +12V = 배터리 전압(배터리 넣은 상태)   · L298N +5V · 브레드보드 5V 레일 = 4.8~5.2V   · (도주차) KY-024 + = 3.3V");
+  Serial.println("  · L298N +12V = 배터리 전압(배터리 넣은 상태)   · L298N +5V · 브레드보드 5V 레일 = 4.8~5.2V   · (추격차) KY-024 + = 3.3V");
 }
 
 // ============================ 홀 센서 · 역할 · PWM ============================
@@ -523,14 +524,23 @@ float measureHallAverage(uint32_t ms) {
   return n ? sum / n : 0.0f;
 }
 
+// 센서는 추격차 앞에만 있음. 역할이 도주차로 정해져 있으면 안내만 하고 false
+bool hallInstalledHere() {
+  if (S.carId == 0 || S.role == rcar::Role::Chaser) return true;  // 차 번호를 아직 안 정했으면 그냥 잼
+  Serial.println("\n[홀 센서] 이 차는 도주차입니다. 도주차에는 홀 센서를 달지 않습니다 (자석만 앞·뒤·왼·오른쪽 4면에).");
+  Serial.println("  센서(KY-024)는 추격차 앞에 앞쪽을 보게 답니다. 추격차에서 g 를 하세요. 역할이 틀렸으면 r 로 바꾸세요.");
+  return false;
+}
+
 void cmdHall() {
-  Serial.println("\n[홀 센서 측정] 자석을 센서에서 멀리(30cm 이상) 두세요. 1초 동안 기준값을 잽니다.");
+  if (!hallInstalledHere()) return;
+  Serial.println("\n[홀 센서 측정 · 추격차 앞] 자석(도주차)을 추격차 앞 센서에서 멀리(30cm 이상) 두세요. 1초 동안 기준값을 잽니다.");
   hallBaseline = measureHallAverage(1000);
   Serial.printf("  기준값 %.1f mV (정상 범위 약 1500~1800)\n", hallBaseline);
   if (hallBaseline < 300.0f || hallBaseline > 3000.0f) {
     Serial.println("  → 범위를 벗어났어요: KY-024 + = 3V3 · G = GND · A0 = VP(GPIO36) 인지, D0 와 바꿔 꽂지 않았는지 확인하세요.");
   }
-  Serial.println("  이제 자석을 1, 2, 3 ... 8cm 거리에 차례로 두고 '변화량'을 기록하세요. Enter 로 끝.");
+  Serial.println("  이제 자석을 추격차 앞 센서 정면 1, 2, 3 ... 8cm 거리에 차례로 두고 '변화량'을 기록하세요. Enter 로 끝.");
   Serial.printf("  (지금 잡힘 기준: %.1f mV)\n", S.hallThresholdMv);
   float maxDelta = 0;
   flushInput();
@@ -546,9 +556,10 @@ void cmdHall() {
 
 void cmdThreshold(const String& arg) {
   float v = arg.toFloat();
+  if (!hallInstalledHere()) return;
   if (v <= 0.0f) {
     if (hallBaseline <= 0.0f) { Serial.println("먼저 g 로 기준값을 재세요 (자석 멀리)."); return; }
-    Serial.println("[잡힘 기준] 자석을 센서에서 정확히 5cm, 같은 높이에 두세요. 1초 동안 잽니다.");
+    Serial.println("[잡힘 기준] 자석을 추격차 앞 센서 정면에서 정확히 5cm, 같은 높이에 두세요. 1초 동안 잽니다.");
     if (waitOrAbort(1500)) return;
     v = fabsf(measureHallAverage(1000) - hallBaseline);
     if (v < 10.0f) {
@@ -559,6 +570,7 @@ void cmdThreshold(const String& arg) {
   S.hallThresholdMv = v;
   settingsSave(S);
   Serial.printf("잡힘 기준을 %.1f mV 로 저장했습니다. (6cm 에서 g 의 변화량이 이 값보다 작아야 합니다)\n", v);
+  Serial.printf("  게임 중 한 번 울린 뒤에는 자석이 멀어져 변화량이 %.1f mV(절반) 아래로 내려가야 다시 울립니다.\n", v * 0.5f);
 }
 
 void cmdRole(const String& arg) {

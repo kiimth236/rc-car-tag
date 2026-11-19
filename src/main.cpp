@@ -2,7 +2,8 @@
  * RC카 본 프로그램 — 폰 웹 조종(Wi-Fi AP + WebSocket) + ESP-NOW 술래잡기
  * 폰: Wi-Fi RCAR-<차 번호> (비밀번호 rcartag<차 번호>) 에 붙고 브라우저에서 http://192.168.4.1
  * 차 번호 · 역할 · 보정값은 점검 프로그램(car1_test)의 r · m · n · c · k 로 먼저 저장하세요.
- * 도주차는 자석이 없는 곳에서 켜세요 (켤 때 1초 동안 홀 센서 기준값을 잽니다).
+ * 추격차는 앞 센서 근처에 자석(도주차)이 없는 곳에서 켜세요 (켤 때 1초 동안 홀 센서 기준값을 잽니다).
+ * 도주차는 센서 없이 자석만 답니다. 추격차 센서가 울리면 추격차가 멈추고, 추격차 폰에서 누구를 잡았는지 고릅니다.
  */
 #include <Arduino.h>
 #include <esp_system.h>
@@ -86,6 +87,14 @@ static void handleCmd(rcar::Game& g, const rcar::WebCmd& c, uint32_t now) {
     case K::Start:
       if (g.mode() != rcar::UiMode::Menu) g.onStartPressed(now);  // 메뉴 고르기는 페이지가 M 으로 보냄
       break;
+    case K::Pick:  // 추격차가 고르는 중일 때만 Game 이 받아들임
+      if (c.id == 0) {
+        if (g.picking()) Serial.println("[\xEC\x9E\xA1\xEA\xB8\xB0] \xEC\xB7\xA8\xEC\x86\x8C");  // "[잡기] 취소"
+        g.onPickCancel(now);
+      } else if (g.onPick(c.id, now)) {
+        Serial.printf("[\xEC\x9E\xA1\xEA\xB8\xB0] %u\xEB\xB2\x88 \xEC\x9E\xA1\xEC\x9D\x8C\n", c.id);  // "[잡기] %u번 잡음"
+      }
+      break;
     case K::Mode:
       g.setMode(c.mode);  // 참가·관전 중에는 Game 이 거부
       break;
@@ -143,6 +152,8 @@ static void publishState(rcar::Game& g, uint32_t now) {
   s.distCm = frontCm >= 0 ? (int16_t)lroundf(fminf(frontCm, 9999.0f)) : -1;  // 안 쏠 때는 frontCm = −1
   s.names[0] = "";
   for (uint8_t i = 1; i <= 4; i++) s.names[i] = g.peerName(i);  // 내 칸은 Game 이 내 이름을 돌려줌
+  s.pickMask = g.pickCandidates();  // 추격차가 고르는 중일 때만 0 이 아님
+  s.pickMsLeft = g.pickMsLeft(now);
   static char json[kStateJsonCap];
   if (rcar::buildStateJson(s, json, sizeof json) > 0) webPublish(json);
 }
@@ -177,7 +188,7 @@ void setup() {
   game->setName(S.name);
   game->setGameSeconds(S.gameSec);
 
-  if (S.role == rcar::Role::Runner) {
+  if (S.role == rcar::Role::Chaser) {  // 홀 센서는 추격차 앞에만 (도주차는 자석만)
     hall.setThreshold(S.hallThresholdMv);
     float sum = 0;
     for (int i = 0; i < 50; i++) { sum += hallReadMv(); delay(20); }  // 1초 평균 (자석 없는 곳에서 켜기)
@@ -185,6 +196,11 @@ void setup() {
     // "홀 기준값 %.1f mV (저장값 %.1f mV) · 잡힘 기준 %.1f mV"
     Serial.printf("\xED\x99\x80 \xEA\xB8\xB0\xEC\xA4\x80\xEA\xB0\x92 %.1f mV (\xEC\xA0\x80\xEC\x9E\xA5\xEA\xB0\x92 %.1f mV) \xC2\xB7 \xEC\x9E\xA1\xED\x9E\x98 \xEA\xB8\xB0\xEC\xA4\x80 %.1f mV\n", hall.baseline(), S.hallBase,
                   hall.threshold());
+    // 지난 판 시작 때 저장한 값과 많이 다르면 알려 줌 (켤 때 자석이 가까웠을 수 있음). 값은 바꾸지 않음
+    float diff = fabsf(hall.baseline() - S.hallBase);
+    if (S.hallBase > 0 && diff >= hall.threshold())
+      // "[주의] 켤 때 잰 값이 저장값과 %.1f mV 다름 - 자석 근처에서 켰으면 자석을 치우고 다시 켜세요"
+      Serial.printf("[\xEC\xA3\xBC\xEC\x9D\x98] \xEC\xBC\xA4 \xEB\x95\x8C \xEC\x9E\xB0 \xEA\xB0\x92\xEC\x9D\xB4 \xEC\xA0\x80\xEC\x9E\xA5\xEA\xB0\x92\xEA\xB3\xBC %.1f mV \xEB\x8B\xA4\xEB\xA6\x84 - \xEC\x9E\x90\xEC\x84\x9D \xEA\xB7\xBC\xEC\xB2\x98\xEC\x97\x90\xEC\x84\x9C \xEC\xBC\xB0\xEC\x9C\xBC\xEB\xA9\xB4 \xEC\x9E\x90\xEC\x84\x9D\xEC\x9D\x84 \xEC\xB9\x98\xEC\x9A\xB0\xEA\xB3\xA0 \xEB\x8B\xA4\xEC\x8B\x9C \xEC\xBC\x9C\xEC\x84\xB8\xEC\x9A\x94\n", diff);
   }
   radioOk = radioBegin(S.carId);  // Wi-Fi AP 는 차 번호와 상관없이 항상 (0번이면 RCAR-0)
   espNow = radioOk && S.carId >= 1 && S.carId <= 4;
@@ -215,12 +231,6 @@ void loop() {
   while (radioOk && radioReceive(m)) {
     if (espNow) g.onMessage(m, now);
   }
-  // 진행 중인 판에 재부팅으로 돌아옴 → 켤 때 잰 기준값 대신 대기 중에 저장한 값 (추격차 자석 근처에서 쟀을 수 있음)
-  if (g.takeRejoined() && S.role == rcar::Role::Runner && S.hallBase > 0) {
-    hall.setBaseline(S.hallBase);
-    // "[복귀] 홀 기준값을 저장값 %.1f mV 로"
-    Serial.printf("[\xEB\xB3\xB5\xEA\xB7\x80] \xED\x99\x80 \xEA\xB8\xB0\xEC\xA4\x80\xEA\xB0\x92\xEC\x9D\x84 \xEC\xA0\x80\xEC\x9E\xA5\xEA\xB0\x92 %.1f mV \xEB\xA1\x9C\n", S.hallBase);
-  }
 
   if (due(now, nextBattery, 100)) {
     battery.update(batteryPinVolts() * S.vbatK, now);
@@ -228,11 +238,13 @@ void loop() {
     g.setBatteryDeciV(battDeciV);
   }
 
-  if (S.role == rcar::Role::Runner && due(now, nextHall, 10)) {
+  // 추격차 앞 센서: 자석(도주차)이 다가오면 멈추고 폰에서 누구인지 고르기. 한 번 울린 뒤에는 자석이 멀어졌다가 와야 또 울림
+  if (S.role == rcar::Role::Chaser && due(now, nextHall, 10)) {
     if (hall.update(hallReadMv(), g.hallArmed())) {
       g.onHallTriggered(now);
-      // "[잡힘] 변화량 %.1f mV"
-      Serial.printf("[\xEC\x9E\xA1\xED\x9E\x98] \xEB\xB3\x80\xED\x99\x94\xEB\x9F\x89 %.1f mV\n", hall.delta());
+      // "[센서] 변화량 %.1f mV - 폰에서 누구를 잡았는지 고르세요 (%u초)"
+      Serial.printf("[\xEC\x84\xBC\xEC\x84\x9C] \xEB\xB3\x80\xED\x99\x94\xEB\x9F\x89 %.1f mV - \xED\x8F\xB0\xEC\x97\x90\xEC\x84\x9C \xEB\x88\x84\xEA\xB5\xAC\xEB\xA5\xBC \xEC\x9E\xA1\xEC\x95\x98\xEB\x8A\x94\xEC\xA7\x80 \xEA\xB3\xA0\xEB\xA5\xB4\xEC\x84\xB8\xEC\x9A\x94 (%u\xEC\xB4\x88)\n",
+                    hall.delta(), (unsigned)((g.pickMsLeft(now) + 999) / 1000));
     }
   }
 
@@ -255,9 +267,9 @@ void loop() {
   }
   if (g.takeBrake()) drive.brakeNow(now);
 
-  // 판이 카운트다운으로 들어가는 순간(대기→ · 끝→ 둘 다) 지금 홀 기준값을 저장 (판 도중 재부팅 복귀용)
+  // 판이 카운트다운으로 들어가는 순간(대기→ · 끝→ 둘 다) 지금 홀 기준값을 저장 (다음에 켤 때 비교용)
   rcar::Phase ph = g.phase();
-  if (S.role == rcar::Role::Runner && ph == rcar::Phase::Countdown && prevPhase != rcar::Phase::Countdown &&
+  if (S.role == rcar::Role::Chaser && ph == rcar::Phase::Countdown && prevPhase != rcar::Phase::Countdown &&
       fabsf(hall.baseline() - S.hallBase) > 1.0f) {
     S.hallBase = hall.baseline();
     settingsSave(S);

@@ -9,15 +9,16 @@ struct GameConfig {
   uint32_t countdownMs;     // 3000
   uint32_t chaserLockMs;    // 잡은 뒤 추격차 정지 1000
   uint32_t statusPeriodMs;  // 200
-  uint32_t resendMs;        // START·CAUGHT 반복 간격 50
+  uint32_t resendMs;        // START 반복 간격 50
   uint32_t startRepeatMs;   // START 반복 시간 300
   uint32_t runnerAliveMs;   // 이 안에 상태가 왔으면 "켜져 있음" 1000
   uint32_t chaserLostMs;    // 도주차가 추격차를 못 보면 대기로 2000
   uint32_t offlineCatchMs;  // 참가 도주차가 이만큼 조용하면 잡힘 10000
+  uint32_t pickMs;          // 추격차 센서가 울린 뒤 폰에서 누구인지 고르는 시간 5000
   uint16_t gameSecDefault;  // 게임 시간 기본 180초
 };
 
-constexpr GameConfig kDefaultGameConfig{3000, 1000, 200, 50, 300, 1000, 2000, 10000, 180};
+constexpr GameConfig kDefaultGameConfig{3000, 1000, 200, 50, 300, 1000, 2000, 10000, 5000, 180};
 
 // 게임 시간 단계: dir +1/−1 = 30초 더하기/빼기, 0 = 맞추기만. 결과는 항상 60~300, 30의 배수 (30 배수 아니면 아래로 내림)
 uint16_t stepGameSeconds(uint16_t cur, int dir);
@@ -27,7 +28,7 @@ class Game {
   Game(Role role, uint8_t carId, const GameConfig& cfg = kDefaultGameConfig);
 
   bool onStartPressed(uint32_t now);  // 시작했으면 true
-  void onHallTriggered(uint32_t now);
+  void onHallTriggered(uint32_t now);  // 추격차 앞 센서가 자석을 봄 → hallArmed 면 고르기 시작 (급정지)
   void onMessage(const Message& m, uint32_t now);
   void tick(uint32_t now);
 
@@ -39,9 +40,16 @@ class Game {
   bool caught() const { return caught_; }
   uint16_t round() const { return round_; }
   bool motorsEnabled(uint32_t now) const;
-  bool hallArmed() const;
+  bool hallArmed() const;  // 추격차 · 게임 중 · 안 잡힌 참가 도주차 있음 · 고르는 중 아님
   LedPattern led(uint32_t now) const;
   uint32_t countdownMsLeft(uint32_t now) const;
+
+  // 잡기 고르기 (추격차): 센서가 울리면 멈추고 폰에 안 잡힌 참가 도주차 버튼 + 취소를 pickMs 동안 보임
+  bool picking() const { return picking_; }
+  uint8_t pickCandidates() const;           // 고르는 중이면 participants & ~caught, 아니면 0
+  uint32_t pickMsLeft(uint32_t now) const;  // 고르는 중 남은 ms, 아니면 0
+  bool onPick(uint8_t id, uint32_t now);    // 그 차를 잡음 (후보일 때만 true) → 고르기 끝 · 잠깐 잠금 · 상태 바로 보냄
+  void onPickCancel(uint32_t now);          // 취소: 아무도 안 잡고 바로 다시 달림
 
   // 화면 모드 · 참가 고르기 · 시간 · 이름
   UiMode mode() const { return mode_; }
@@ -105,8 +113,8 @@ class Game {
   uint32_t countdownEnd_ = 0, gameEnd_ = 0, lockUntil_ = 0, nextStatus_ = 0;
   uint32_t overMsLeft_ = 0;  // 결과 화면에 보일 남은 시간 (판이 끝난 순간 값)
   uint32_t startRepeatUntil_ = 0, nextStartRepeat_ = 0;
-  bool awaitingAck_ = false;
-  uint32_t nextCaughtResend_ = 0;
+  bool picking_ = false;  // 추격차: 센서가 울려 폰에서 누구인지 고르는 중
+  uint32_t pickUntil_ = 0;
   uint32_t lastChaserSeen_ = 0;
   Peer peers_[5] = {};        // 차 번호 1~4
   uint8_t excluded_ = 0;      // 추격차: 대기 화면에서 뺀 차 (비트 i = 차 i)

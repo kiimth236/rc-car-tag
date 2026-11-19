@@ -23,6 +23,7 @@ void test_role_colors() {
 void test_solid_and_caught() {
   assertRgb({0, 0, 80}, patternColor(LedPattern::RoleSolid, Role::Runner, 2, 0, BatteryState::Ok, 123, 80));
   assertRgb({80, 0, 0}, patternColor(LedPattern::Caught, Role::Runner, 2, 0, BatteryState::Ok, 123, 80));
+  assertRgb({80, 0, 0}, patternColor(LedPattern::ChaserLocked, Role::Chaser, 1, 0, BatteryState::Ok, 123, 80));  // 고르는 중·잡은 뒤 잠금
 }
 void test_idle_blinks_1hz() {
   assertRgb({0, 80, 0}, patternColor(LedPattern::IdleBlink, Role::Runner, 1, 0, BatteryState::Ok, 100, 80));

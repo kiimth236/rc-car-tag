@@ -45,6 +45,180 @@ static void lobby(Game& g) {
   g.setPhoneOk(true);
 }
 static constexpr uint8_t carBit(uint8_t id) { return (uint8_t)(1u << id); }
+// 추격차 앞 센서가 자석을 보고, 폰에서 id 번을 누름
+static void catchBy(World& w, Game& c, uint8_t id) {
+  c.onHallTriggered(w.now);
+  TEST_ASSERT_TRUE(c.onPick(id, w.now));
+}
+// 추격차 1번 + 도주차 2·3번(+4번)이 게임 중이 될 때까지
+static void startPlaying(World& w, Game& c, Game& r2, Game& r3, Game* r4 = nullptr) {
+  lobby(c); lobby(r2); lobby(r3);
+  w.put(1, &c); w.put(2, &r2); w.put(3, &r3);
+  if (r4) { lobby(*r4); w.put(4, r4); }
+  w.step(500);
+  TEST_ASSERT_TRUE(c.onStartPressed(w.now));
+  w.step(3500);
+  TEST_ASSERT_EQUAL(Phase::Playing, c.phase());
+}
+
+void test_pick_enters_only_when_armed() {
+  World w;
+  Game c(Role::Chaser, 1), r2(Role::Runner, 2), r3(Role::Runner, 3);
+  lobby(c); lobby(r2); lobby(r3);
+  w.put(1, &c); w.put(2, &r2); w.put(3, &r3);
+  w.step(500);
+  TEST_ASSERT_FALSE(c.hallArmed());  // 대기 중
+  c.onHallTriggered(w.now);
+  TEST_ASSERT_FALSE(c.picking());
+  TEST_ASSERT_TRUE(c.onStartPressed(w.now));
+  w.step(1000);
+  TEST_ASSERT_FALSE(c.hallArmed());  // 카운트다운 중
+  c.onHallTriggered(w.now);
+  TEST_ASSERT_FALSE(c.picking());
+  w.step(2500);
+  TEST_ASSERT_TRUE(c.hallArmed());
+  TEST_ASSERT_EQUAL_UINT8(0, c.pickCandidates());  // 고르는 중이 아니면 0
+  TEST_ASSERT_EQUAL_UINT32(0, c.pickMsLeft(w.now));
+  c.takeBrake();
+  c.onHallTriggered(w.now);
+  TEST_ASSERT_TRUE(c.picking());
+  TEST_ASSERT_FALSE(c.hallArmed());  // 고르는 중에는 다시 안 들어감
+  TEST_ASSERT_TRUE(c.takeBrake());
+  TEST_ASSERT_FALSE(c.motorsEnabled(w.now));
+  TEST_ASSERT_EQUAL(LedPattern::ChaserLocked, c.led(w.now));
+  TEST_ASSERT_EQUAL_UINT8(0b1100, c.pickCandidates());
+  TEST_ASSERT_EQUAL_UINT32(5000, c.pickMsLeft(w.now));
+  w.step(2000);
+  c.onHallTriggered(w.now);  // 고르는 중 또 울려도 시간이 늘지 않음
+  TEST_ASSERT_UINT32_WITHIN(20, 3000, c.pickMsLeft(w.now));
+  TEST_ASSERT_FALSE(c.motorsEnabled(w.now));
+  TEST_ASSERT_TRUE(r2.motorsEnabled(w.now));  // 도주차는 고르기 동안 그대로 달림
+  TEST_ASSERT_TRUE(r3.motorsEnabled(w.now));
+}
+void test_pick_catches_only_candidate() {
+  World w;
+  Game c(Role::Chaser, 1), r2(Role::Runner, 2), r3(Role::Runner, 3);
+  startPlaying(w, c, r2, r3);
+  TEST_ASSERT_FALSE(c.onPick(2, w.now));  // 고르는 중이 아님
+  TEST_ASSERT_EQUAL_UINT8(0, c.caughtMask());
+  c.onHallTriggered(w.now);
+  TEST_ASSERT_FALSE(c.onPick(4, w.now));  // 참가 아님
+  TEST_ASSERT_FALSE(c.onPick(1, w.now));  // 나
+  TEST_ASSERT_FALSE(c.onPick(0, w.now));
+  TEST_ASSERT_FALSE(c.onPick(9, w.now));
+  TEST_ASSERT_TRUE(c.picking());
+  TEST_ASSERT_TRUE(c.onPick(3, w.now));
+  TEST_ASSERT_FALSE(c.picking());
+  TEST_ASSERT_EQUAL_UINT8(carBit(3), c.caughtMask());
+  TEST_ASSERT_FALSE(c.motorsEnabled(w.now));  // 잡은 뒤 1초 잠금
+  r3.takeBrake();
+  w.step(20);
+  TEST_ASSERT_TRUE(r3.caught());
+  TEST_ASSERT_TRUE(r3.takeBrake());
+  TEST_ASSERT_FALSE(r3.motorsEnabled(w.now));
+  TEST_ASSERT_FALSE(r2.caught());
+  w.step(1000);
+  TEST_ASSERT_TRUE(c.motorsEnabled(w.now));
+  TEST_ASSERT_EQUAL(Phase::Playing, c.phase());
+  c.onHallTriggered(w.now);
+  TEST_ASSERT_EQUAL_UINT8(carBit(2), c.pickCandidates());  // 이미 잡힌 3번은 버튼에 없음
+  TEST_ASSERT_FALSE(c.onPick(3, w.now));
+  TEST_ASSERT_TRUE(c.picking());
+}
+void test_pick_cancel_drives_again() {
+  World w;
+  Game c(Role::Chaser, 1), r2(Role::Runner, 2), r3(Role::Runner, 3);
+  startPlaying(w, c, r2, r3);
+  c.onHallTriggered(w.now);
+  w.step(500);
+  c.onPickCancel(w.now);
+  TEST_ASSERT_FALSE(c.picking());
+  TEST_ASSERT_TRUE(c.motorsEnabled(w.now));  // 잠금 없이 바로
+  TEST_ASSERT_EQUAL(LedPattern::RoleSolid, c.led(w.now));
+  TEST_ASSERT_EQUAL_UINT8(0, c.caughtMask());
+  TEST_ASSERT_EQUAL_UINT8(0, c.pickCandidates());
+  TEST_ASSERT_TRUE(c.hallArmed());
+  w.step(300);
+  TEST_ASSERT_FALSE(r2.caught());
+  TEST_ASSERT_FALSE(r3.caught());
+}
+void test_pick_times_out_after_5s() {
+  World w;
+  Game c(Role::Chaser, 1), r2(Role::Runner, 2), r3(Role::Runner, 3);
+  startPlaying(w, c, r2, r3);
+  c.onHallTriggered(w.now);
+  uint32_t t0 = w.now;
+  w.stepTo(t0 + 4990);
+  TEST_ASSERT_TRUE(c.picking());
+  TEST_ASSERT_EQUAL_UINT32(10, c.pickMsLeft(w.now));
+  TEST_ASSERT_FALSE(c.motorsEnabled(w.now));
+  w.stepTo(t0 + 5000);
+  TEST_ASSERT_FALSE(c.picking());
+  TEST_ASSERT_EQUAL_UINT32(0, c.pickMsLeft(w.now));
+  TEST_ASSERT_TRUE(c.motorsEnabled(w.now));
+  TEST_ASSERT_EQUAL_UINT8(0, c.caughtMask());
+  TEST_ASSERT_FALSE(c.onPick(2, w.now));  // 늦게 누름 → 무시
+  TEST_ASSERT_EQUAL_UINT8(0, c.caughtMask());
+}
+void test_pick_one_candidate_no_auto_catch() {
+  World w;
+  Game c(Role::Chaser, 1), r2(Role::Runner, 2);
+  lobby(c); lobby(r2);
+  w.put(1, &c); w.put(2, &r2);
+  w.step(500);
+  TEST_ASSERT_TRUE(c.onStartPressed(w.now));
+  w.step(3500);
+  c.onHallTriggered(w.now);
+  TEST_ASSERT_EQUAL_UINT8(carBit(2), c.pickCandidates());
+  w.step(1000);
+  TEST_ASSERT_TRUE(c.picking());  // 하나만 남아도 직접 눌러야 함
+  TEST_ASSERT_EQUAL_UINT8(0, c.caughtMask());
+  TEST_ASSERT_EQUAL(Phase::Playing, c.phase());
+  TEST_ASSERT_TRUE(r2.motorsEnabled(w.now));
+  TEST_ASSERT_TRUE(c.onPick(2, w.now));
+  w.step(300);
+  TEST_ASSERT_EQUAL(Phase::Over, c.phase());
+  TEST_ASSERT_EQUAL(Winner::Chaser, c.winner());
+  TEST_ASSERT_EQUAL(Phase::Over, r2.phase());
+  TEST_ASSERT_EQUAL(LedPattern::Caught, r2.led(w.now));
+}
+void test_pick_ends_when_time_runs_out() {
+  World w;
+  Game c(Role::Chaser, 1), r2(Role::Runner, 2);
+  lobby(c); lobby(r2);
+  c.setGameSeconds(60);
+  w.put(1, &c); w.put(2, &r2);
+  w.step(500);
+  TEST_ASSERT_TRUE(c.onStartPressed(w.now));
+  uint32_t t0 = w.now;
+  w.stepTo(t0 + 3000 + 60000 - 2000);
+  c.onHallTriggered(w.now);
+  TEST_ASSERT_TRUE(c.picking());
+  w.stepTo(t0 + 3000 + 60000 + 100);
+  TEST_ASSERT_EQUAL(Phase::Over, c.phase());
+  TEST_ASSERT_EQUAL(Winner::Runners, c.winner());
+  TEST_ASSERT_FALSE(c.picking());
+  TEST_ASSERT_EQUAL_UINT8(0, c.pickCandidates());
+  TEST_ASSERT_FALSE(c.onPick(2, w.now));
+  TEST_ASSERT_EQUAL(Winner::Runners, c.winner());
+  TEST_ASSERT_EQUAL(LedPattern::Caught, c.led(w.now));
+}
+void test_pick_cleared_on_new_round() {
+  World w;
+  Game c(Role::Chaser, 1), r2(Role::Runner, 2), r3(Role::Runner, 3);
+  startPlaying(w, c, r2, r3);
+  catchBy(w, c, 2);
+  catchBy(w, c, 3);
+  w.step(300);
+  TEST_ASSERT_EQUAL(Phase::Over, c.phase());
+  TEST_ASSERT_FALSE(c.picking());
+  TEST_ASSERT_FALSE(c.hallArmed());  // 결과 화면
+  TEST_ASSERT_TRUE(c.onStartPressed(w.now));
+  w.step(3500);
+  TEST_ASSERT_TRUE(c.hallArmed());
+  TEST_ASSERT_FALSE(c.picking());
+  TEST_ASSERT_EQUAL_UINT8(0, c.caughtMask());
+}
 
 void test_new_car_starts_in_menu_motors_off() {
   Game r(Role::Runner, 2), c(Role::Chaser, 1);
@@ -150,11 +324,11 @@ void test_all_caught_chaser_wins_before_time() {
   w.step(500);
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
   w.step(3500);
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Playing, c.phase());  // 3번이 남음
   TEST_ASSERT_EQUAL_UINT8(carBit(2), c.caughtMask());
-  r3.onHallTriggered(w.now);
+  catchBy(w, c, 3);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());
   TEST_ASSERT_EQUAL(Winner::Chaser, c.winner());
@@ -183,7 +357,7 @@ void test_offline_runner_caught_after_10s() {
   TEST_ASSERT_TRUE(c.motorsEnabled(w.now));      // 잠금도 없음
   TEST_ASSERT_EQUAL(Phase::Playing, c.phase());
   TEST_ASSERT_EQUAL_UINT8(0b1100, c.participantsMask(w.now));  // 참가 목록은 그대로
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());
   TEST_ASSERT_EQUAL(Winner::Chaser, c.winner());
@@ -224,7 +398,8 @@ void test_runner_reboot_rejoins_playing() {
   TEST_ASSERT_FALSE(r2b.caught());
   TEST_ASSERT_FALSE(r2b.spectating());
   TEST_ASSERT_TRUE(r2b.motorsEnabled(w.now));
-  TEST_ASSERT_TRUE(r2b.hallArmed());
+  TEST_ASSERT_FALSE(r2b.hallArmed());  // 도주차는 센서 없음
+  TEST_ASSERT_TRUE(c.hallArmed());
   TEST_ASSERT_TRUE(r2b.takeRejoined());
   TEST_ASSERT_FALSE(r2b.takeRejoined());  // 한 번만
   w.step(500);
@@ -241,7 +416,7 @@ void test_runner_reboot_rejoins_caught() {
   w.step(500);
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
   w.step(3500);
-  r3.onHallTriggered(w.now);
+  catchBy(w, c, 3);
   w.step(300);
   TEST_ASSERT_EQUAL_UINT8(carBit(3), c.caughtMask());
   Game r3b(Role::Runner, 3);
@@ -280,7 +455,7 @@ void test_lobby_runner_midround_becomes_spectator() {
   TEST_ASSERT_EQUAL(UiMode::Lobby, r4.mode());
   TEST_ASSERT_TRUE(r4.spectating());
   TEST_ASSERT_EQUAL(Phase::Playing, r4.phase());
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, r4.phase());
   TEST_ASSERT_EQUAL(Winner::Chaser, r4.winner());
@@ -387,7 +562,7 @@ void test_over_select_returns_lobby_idle() {
   w.step(500);
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
   w.step(3500);
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());
   c.onSelect(w.now);
@@ -407,7 +582,7 @@ void test_restart_keeps_game_seconds() {
   w.step(500);
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
   w.step(3500);
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
@@ -424,7 +599,7 @@ void test_restart_uses_all_eligible() {
   c.toggleParticipant(2, w.now);
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
   w.step(3500);
-  r3.onHallTriggered(w.now);
+  catchBy(w, c, 3);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());
   TEST_ASSERT_EQUAL_UINT8(0b1000, c.participantsMask(w.now));  // 결과 화면은 지난 판
@@ -435,8 +610,8 @@ void test_restart_uses_all_eligible() {
   TEST_ASSERT_FALSE(r2.spectating());
   // 다시 하기는 제외 목록도 비움 → 다음 대기 화면에서 2번은 기본 참가
   w.step(3500);
-  r2.onHallTriggered(w.now);
-  r3.onHallTriggered(w.now);
+  catchBy(w, c, 2);
+  catchBy(w, c, 3);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());
   c.onSelect(w.now);
@@ -551,7 +726,7 @@ void test_round_running_nearby_for_solo_car() {
   TEST_ASSERT_TRUE(r4.roundRunningNearby(w.now));
   w.step(3500);
   TEST_ASSERT_TRUE(r4.roundRunningNearby(w.now));
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());
   TEST_ASSERT_FALSE(r4.roundRunningNearby(w.now));
@@ -581,7 +756,7 @@ void test_runner_dismissed_over_stays_idle() {
   w.step(500);
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
   w.step(3500);
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, r2.phase());
   r2.onSelect(w.now);
@@ -604,7 +779,7 @@ void test_spectator_can_select_after_over() {
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
   w.step(3500);
   TEST_ASSERT_TRUE(r4.spectating());
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, r4.phase());
   TEST_ASSERT_FALSE(r4.spectating());  // 판이 끝나면 관전도 끝 → 결과 화면에서 SELECT 가능
@@ -628,7 +803,7 @@ void test_over_keeps_remaining_time() {
   TEST_ASSERT_TRUE(c.onStartPressed(w.now));
   uint32_t t0 = w.now;
   w.stepTo(t0 + 3000 + 20000);  // 40초 남음
-  r2.onHallTriggered(w.now);
+  catchBy(w, c, 2);
   w.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());
   TEST_ASSERT_EQUAL(Phase::Over, r2.phase());
@@ -710,6 +885,13 @@ void setup() {
   RUN_TEST(test_over_keeps_remaining_time);
   RUN_TEST(test_over_time_up_reports_zero);
   RUN_TEST(test_chaser_outside_lobby_advertises_no_participants);
+  RUN_TEST(test_pick_enters_only_when_armed);
+  RUN_TEST(test_pick_catches_only_candidate);
+  RUN_TEST(test_pick_cancel_drives_again);
+  RUN_TEST(test_pick_times_out_after_5s);
+  RUN_TEST(test_pick_one_candidate_no_auto_catch);
+  RUN_TEST(test_pick_ends_when_time_runs_out);
+  RUN_TEST(test_pick_cleared_on_new_round);
   UNITY_END();
 }
 

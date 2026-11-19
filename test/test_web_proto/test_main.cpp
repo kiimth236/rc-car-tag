@@ -93,7 +93,8 @@ void test_state_json_exact() {
       "{\"id\":2,\"role\":\"runner\",\"name\":\"\xeb\xaf\xbc\xec\x88\x98\",\"mode\":\"lobby\","
       "\"phase\":\"playing\",\"spec\":0,\"me\":0,\"lock\":0,\"part\":12,\"cm\":8,\"elig\":0,"
       "\"ms\":157000,\"sec\":180,\"win\":0,\"label\":\"left\",\"bat\":76,\"bs\":\"ok\",\"dist\":-1,"
-      "\"names\":[\"\",\"\xeb\x8c\x80\xec\x9e\xa5\",\"\xeb\xaf\xbc\xec\x88\x98\",\"\",\"\"]}";
+      "\"names\":[\"\",\"\xeb\x8c\x80\xec\x9e\xa5\",\"\xeb\xaf\xbc\xec\x88\x98\",\"\",\"\"],"
+      "\"pick\":0,\"pms\":0}";
   char buf[400];
   size_t n = buildStateJson(s, buf, sizeof buf);
   TEST_ASSERT_EQUAL_UINT(strlen(want), n);
@@ -102,6 +103,39 @@ void test_state_json_exact() {
   s.name = "a\"b";
   n = buildStateJson(s, buf, sizeof buf);
   TEST_ASSERT_NOT_NULL(strstr(buf, "\"name\":\"\","));
+}
+void test_state_json_pick() {
+  UiSnapshot s = {};
+  s.id = 1; s.role = Role::Chaser; s.name = "";
+  s.mode = UiMode::Lobby; s.phase = Phase::Playing; s.lock = true;
+  s.participants = 28; s.caughtMask = 4;
+  s.pickMask = 24; s.pickMsLeft = 4321;
+  for (auto& p : s.names) p = "";
+  char buf[400];
+  TEST_ASSERT_TRUE(buildStateJson(s, buf, sizeof buf) > 0);
+  TEST_ASSERT_NOT_NULL(strstr(buf, "\"part\":28,\"cm\":4,"));
+  const char* tail = "],\"pick\":24,\"pms\":4321}";
+  size_t n = strlen(buf), k = strlen(tail);
+  TEST_ASSERT_TRUE(n > k);
+  TEST_ASSERT_EQUAL_STRING(tail, buf + n - k);
+}
+void test_parse_pick() {
+  WebCmd c;
+  TEST_ASSERT_TRUE(parse("C 3", c));
+  TEST_ASSERT_TRUE(c.kind == WebCmd::Kind::Pick);
+  TEST_ASSERT_EQUAL_INT(3, c.id);
+  TEST_ASSERT_TRUE(parse("C 1", c));
+  TEST_ASSERT_EQUAL_INT(1, c.id);
+  TEST_ASSERT_TRUE(parse("C 4", c));
+  TEST_ASSERT_EQUAL_INT(4, c.id);
+  TEST_ASSERT_TRUE(parse("C 0", c));  // 0 = 취소
+  TEST_ASSERT_TRUE(c.kind == WebCmd::Kind::Pick);
+  TEST_ASSERT_EQUAL_INT(0, c.id);
+  TEST_ASSERT_FALSE(parse("C 5", c));
+  TEST_ASSERT_FALSE(parse("C", c));
+  TEST_ASSERT_FALSE(parse("C x", c));
+  TEST_ASSERT_FALSE(parse("C 12", c));
+  TEST_ASSERT_FALSE(parse("C3", c));
 }
 void test_state_json_too_small() {
   UiSnapshot s = {};
@@ -121,6 +155,8 @@ void setup() {
   RUN_TEST(test_parse_respects_len);
   RUN_TEST(test_state_json_exact);
   RUN_TEST(test_state_json_too_small);
+  RUN_TEST(test_state_json_pick);
+  RUN_TEST(test_parse_pick);
   UNITY_END();
 }
 

@@ -8,7 +8,8 @@
 <!--
   RC카 술래잡기 조종 화면 (차의 ESP32 가 보냄). 모양은 승인된 시안(220x450 픽셀 게임기)을 따름.
   - 화면은 차가 보내는 상태 JSON(web_proto.cpp buildStateJson)을 그대로 그림. 화면의 주인은 차.
-  - 폰 → 차 명령(글자): "J x y" "S" "G" "M <모드>" "T +/-" "P <번호>" "N <이름>"
+  - 폰 → 차 명령(글자): "J x y" "S" "G" "M <모드>" "T +/-" "P <번호>" "N <이름>" "C <번호>"(잡기 고르기, 0 = 취소)
+  - 잡기: 추격차 앞 센서가 자석(도주차)을 보면 추격차가 멈추고, 이 화면에 "누구 잡았어?" 버튼이 5초 동안 나옴 (상태 pick·pms)
   - 크기 단위 u = 시안(220x450 게임기)의 1px. 아래 CSS 의 "36u" 는 JS 가 calc(var(--u)*36) 로 바꿈.
   - 시험: 주소 뒤 ?demo (3초마다 화면 차례로) 또는 ?demo=menu 등 (소켓 없이 가짜 상태).
 -->
@@ -85,6 +86,18 @@ b{font-weight:normal;text-shadow:.08em 0 currentColor}  /* 굵게 = 글꼴 1픽�
 .pill.off{opacity:.35}
 .brand{display:flex;align-items:center;font-size:10u;color:#3c3f8a;letter-spacing:2u;padding:0 4u 4u 2u;white-space:nowrap;overflow:hidden}
 .brand .no{margin-left:6u}
+.pk{flex:1;min-height:0;display:flex;flex-direction:column;gap:6u;padding:6u}
+.pk .hd{display:flex;align-items:center;justify-content:space-between;gap:4u;white-space:nowrap}
+.pk .hd b{font-size:15u}
+.pk .hd em{font-style:normal;font-size:13u;background:#0f380f;color:#9bbc0f;padding:2u 6u;animation:blink 1s steps(1) infinite}
+.pk .row{flex:1;min-height:0;display:flex;gap:5u}
+.pk .k{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4u;border:3u solid #0f380f;
+  background:#8bac0f;box-shadow:inset 0 -4u 0 #306230;white-space:nowrap;overflow:hidden}
+.pk .k svg{width:33u;height:21u;display:block;flex:none}
+.pk .k small{font-size:9u}
+.pk .k:active{box-shadow:inset 0 4u 0 #306230;background:#9bbc0f}
+.pk .no{border:3u solid #0f380f;background:#0f380f;color:#9bbc0f;text-align:center;font-size:14u;padding:5u}
+.pk .no:active{background:#306230}
 </style>
 </head>
 <body>
@@ -105,6 +118,7 @@ b{font-weight:normal;text-shadow:.08em 0 currentColor}  /* 굵게 = 글꼴 1픽�
     <div class="tm" id="tm"></div>
     <div class="cars" id="cars"></div>
     <div class="st" id="st"></div>
+    <div class="pk" id="pk" hidden></div>
     <div class="menu" id="menu" hidden></div>
     <div class="name" id="name" hidden>
       <small>이름 (2글자)</small>
@@ -178,11 +192,15 @@ let jx=0,jy=0;         // 조이스틱 (−100~100)
 function isLocked(s){
   if(!s||s.mode==='menu'||s.mode==='rename')return false;
   if(!online)return true;   // 연결이 끊기면 회색 LOCK
+  if(picking(s))return true;   // 잡기 고르는 중: 추격차는 서 있음
   if(s.mode==='lobby'&&(s.spec||s.phase==='countdown'||s.phase==='over'||(s.phase==='playing'&&s.me)))return true;
   return !!s.lock;           // 추격차가 잡은 뒤 1초 정지 등 잠깐 잠금
 }
-// 오래 가는 잠금 (관전·잡힘·결과): 끝나는 때를 내가 못 고르니 누르고 있던 손가락을 놓은 것으로 침
-function longLock(s){return !!s&&s.mode==='lobby'&&(s.spec||s.phase==='over'||(s.phase==='playing'&&s.me))}
+// 오래 가는 잠금 (관전·잡힘·결과·잡기 고르기): 끝나는 때를 내가 못 고르니 누르고 있던 손가락을 놓은 것으로 침
+// (고르기가 끝난 뒤 조이스틱을 다시 눌러야 출발 → 버튼 누르다 차가 튀어 나가지 않게)
+function longLock(s){return !!s&&s.mode==='lobby'&&(s.spec||s.phase==='over'||(s.phase==='playing'&&s.me)||picking(s))}
+// 추격차가 센서로 멈춰서 "누구 잡았어?" 를 고르는 중 (pick = 고를 수 있는 도주차 비트)
+function picking(s){return !!s&&online&&s.role==='chaser'&&s.mode==='lobby'&&s.phase==='playing'&&(s.pick|0)!==0}
 function canSelect(s){return online&&s&&!s.spec&&!(s.mode==='lobby'&&(s.phase==='countdown'||s.phase==='playing'))}
 function canStart(s){
   if(!online||!s||s.spec)return false;
@@ -200,9 +218,9 @@ function show(el,on){if(el.hidden===on)el.hidden=!on}
 
 function draw(){
   const s=S;
-  const kind=!s?'boot':s.mode==='menu'?'menu':s.mode==='rename'?'name':'blocks';
+  const kind=!s?'boot':s.mode==='menu'?'menu':s.mode==='rename'?'name':picking(s)?'pick':'blocks';
   show($('tm'),kind==='blocks'||kind==='boot');show($('cars'),kind==='blocks'||kind==='boot');show($('st'),kind==='blocks'||kind==='boot');
-  show($('menu'),kind==='menu');show($('name'),kind==='name');
+  show($('menu'),kind==='menu');show($('name'),kind==='name');show($('pk'),kind==='pick');
   if(s&&s.mode!==lastMode){release();if(s.mode==='rename'){$('nm').value=s.name||'';nameErr=false}else $('nm').blur();lastMode=s.mode}  // 화면이 바뀌면 손가락을 놓은 것으로
 
   if(kind==='boot'){
@@ -219,7 +237,8 @@ function draw(){
     const nh=$('nh');
     nh.className=nameErr?'err':'';
     nh.textContent=!online?'연결 중…':nameErr?'2글자 · 한글/영문/숫자':'START 저장 · SELECT 취소';
-  }else drawBlocks(s);
+  }else if(kind==='pick')drawPick(s);
+  else drawBlocks(s);
 
   // 조이스틱 칸 / 이름 입력 칸
   show($('joy'),kind!=='name');show($('nin'),kind==='name');
@@ -231,6 +250,16 @@ function draw(){
   setC($('sel'),'pill '+(canSelect(s)?'hot':'off'));
   setC($('sta'),'pill '+(canStart(s)?'hot':'off'));
   setH($('brand'),'<span>RC-CAR TAG</span>'+(s?`<span class="no">· ${esc(myName(s))} ${roleK(s)}</span>`:''));
+}
+
+// 잡기 고르기: 안 잡힌 참가 도주차마다 큰 버튼 + 취소 + 남은 초 (하나만 남아도 직접 누름)
+function drawPick(s){
+  const c=ids(s.pick).filter(i=>i!=s.id),room=c.length>=3?52:c.length==2?80:160;
+  setH($('pk'),'<div class="hd"><b>누구 잡았어?</b><em id="pks"></em></div><div class="row">'+c.map(i=>{
+    const n=carName(s,i),named=!!(s.names&&s.names[i]);
+    return `<div class="k" data-k="${i}">${icon(0)}${B(n,20,room)}${named?`<small>${i}번</small>`:''}</div>`;
+  }).join('')+'</div><div class="no" data-k="0">취소</div>');
+  $('pks').textContent=Math.max(1,Math.ceil((s.pms|0)/1000))+'초';   // 글자만 바꿔서 누르는 중인 버튼을 다시 그리지 않음
 }
 
 function drawBlocks(s){
@@ -381,10 +410,11 @@ function doStart(){
 $('sta').addEventListener('pointerdown',e=>{e.preventDefault();if(canStart(S)){press($('sta'));doStart()}});
 $('sel').addEventListener('pointerdown',e=>{e.preventDefault();if(canSelect(S)){press($('sel'));$('nm').blur();send('S')}});
 $('lcd').addEventListener('pointerdown',e=>{
-  const t=e.target.closest('[data-m],[data-t],[data-p]');
+  const t=e.target.closest('[data-m],[data-t],[data-p],[data-k]');
   if(!t||!S||!online||S.spec)return;
   e.preventDefault();
-  if(t.dataset.m&&S.mode==='menu'){cur=MENU.findIndex(m=>m[0]===t.dataset.m);draw();send('M '+t.dataset.m)}
+  if(t.dataset.k!==undefined){if(picking(S))send('C '+t.dataset.k)}   // 잡기 고르기 (0 = 취소)
+  else if(t.dataset.m&&S.mode==='menu'){cur=MENU.findIndex(m=>m[0]===t.dataset.m);draw();send('M '+t.dataset.m)}
   else if(t.dataset.t&&S.role==='chaser'&&S.mode==='lobby'&&S.phase==='idle')send('T '+t.dataset.t);
   else if(t.dataset.p&&S.role==='chaser'&&S.mode==='lobby'&&S.phase==='idle')send('P '+t.dataset.p);
 });
@@ -402,7 +432,7 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
 // ---------- 시험 모드 (?demo) ----------
 if(DEMO){
   const N=['','','민수','','지우'];
-  const base={id:2,role:'runner',name:'민수',mode:'lobby',phase:'idle',spec:0,me:0,lock:0,part:0,cm:0,elig:0,ms:0,sec:180,win:0,label:'stop',bat:76,bs:'ok',dist:32,names:N};
+  const base={id:2,role:'runner',name:'민수',mode:'lobby',phase:'idle',spec:0,me:0,lock:0,part:0,cm:0,elig:0,ms:0,sec:180,win:0,label:'stop',bat:76,bs:'ok',dist:32,names:N,pick:0,pms:0};
   const D={
     menu:{mode:'menu',lock:1},
     rename:{mode:'rename',lock:1},
@@ -414,7 +444,9 @@ if(DEMO){
     caught:{id:3,name:'',phase:'playing',me:1,lock:1,ms:72000,part:28,cm:24},
     spec:{id:4,name:'지우',phase:'playing',spec:1,lock:1,ms:95000,part:12},
     overC:{id:1,role:'chaser',name:'',phase:'over',win:1,ms:41000,part:28,cm:28,elig:28,lock:1},
-    overR:{phase:'over',win:2,ms:0,part:28,cm:16,lock:1}
+    overR:{phase:'over',win:2,ms:0,part:28,cm:16,lock:1},
+    pick:{id:1,role:'chaser',name:'',phase:'playing',ms:98000,part:28,cm:0,lock:1,pick:28,pms:3400},   // 3번은 이름 없음
+    pick1:{id:1,role:'chaser',name:'',phase:'playing',ms:41000,part:28,cm:12,lock:1,pick:16,pms:4900}
   };
   const keys=Object.keys(D),want=Q.get('demo');
   let k=keys.indexOf(want);

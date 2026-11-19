@@ -551,7 +551,7 @@ void cmdHall() {
     Serial.printf("  %.1f mV   변화량 %.1f mV %s\n", mv, d, d >= S.hallThresholdMv ? "← 잡힘 범위" : "");
     delay(200);
   }
-  Serial.printf("끝. 가장 큰 변화량 %.1f mV. 자석을 5cm 에 두고 k 를 입력하면 그 값을 잡힘 기준으로 저장합니다.\n", maxDelta);
+  Serial.printf("끝. 가장 큰 변화량 %.1f mV. 자석을 센서 앞 약 3cm 에 두고 k 를 입력하면 그 값을 잡힘 기준으로 저장합니다.\n", maxDelta);
 }
 
 void cmdThreshold(const String& arg) {

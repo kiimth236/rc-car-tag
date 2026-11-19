@@ -94,7 +94,7 @@ void test_state_json_exact() {
       "\"phase\":\"playing\",\"spec\":0,\"me\":0,\"lock\":0,\"part\":12,\"cm\":8,\"elig\":0,"
       "\"ms\":157000,\"sec\":180,\"win\":0,\"label\":\"left\",\"bat\":76,\"bs\":\"ok\",\"dist\":-1,"
       "\"names\":[\"\",\"\xeb\x8c\x80\xec\x9e\xa5\",\"\xeb\xaf\xbc\xec\x88\x98\",\"\",\"\"],"
-      "\"pick\":0,\"pms\":0}";
+      "\"pick\":0,\"pms\":0,\"pseq\":0}";
   char buf[400];
   size_t n = buildStateJson(s, buf, sizeof buf);
   TEST_ASSERT_EQUAL_UINT(strlen(want), n);
@@ -109,33 +109,44 @@ void test_state_json_pick() {
   s.id = 1; s.role = Role::Chaser; s.name = "";
   s.mode = UiMode::Lobby; s.phase = Phase::Playing; s.lock = true;
   s.participants = 28; s.caughtMask = 4;
-  s.pickMask = 24; s.pickMsLeft = 4321;
+  s.pickMask = 24; s.pickMsLeft = 4321; s.pickSeq = 7;
   for (auto& p : s.names) p = "";
   char buf[400];
   TEST_ASSERT_TRUE(buildStateJson(s, buf, sizeof buf) > 0);
   TEST_ASSERT_NOT_NULL(strstr(buf, "\"part\":28,\"cm\":4,"));
-  const char* tail = "],\"pick\":24,\"pms\":4321}";
+  const char* tail = "],\"pick\":24,\"pms\":4321,\"pseq\":7}";
   size_t n = strlen(buf), k = strlen(tail);
   TEST_ASSERT_TRUE(n > k);
   TEST_ASSERT_EQUAL_STRING(tail, buf + n - k);
 }
 void test_parse_pick() {
   WebCmd c;
-  TEST_ASSERT_TRUE(parse("C 3", c));
+  TEST_ASSERT_TRUE(parse("C 3 7", c));
   TEST_ASSERT_TRUE(c.kind == WebCmd::Kind::Pick);
   TEST_ASSERT_EQUAL_INT(3, c.id);
-  TEST_ASSERT_TRUE(parse("C 1", c));
+  TEST_ASSERT_EQUAL_INT(7, c.seq);
+  TEST_ASSERT_TRUE(parse("C 1 255", c));
   TEST_ASSERT_EQUAL_INT(1, c.id);
-  TEST_ASSERT_TRUE(parse("C 4", c));
+  TEST_ASSERT_EQUAL_INT(255, c.seq);
+  TEST_ASSERT_TRUE(parse("C 4 0", c));
   TEST_ASSERT_EQUAL_INT(4, c.id);
-  TEST_ASSERT_TRUE(parse("C 0", c));  // 0 = 취소
+  TEST_ASSERT_EQUAL_INT(0, c.seq);
+  TEST_ASSERT_TRUE(parse("C 0 12", c));  // 0 = 취소
   TEST_ASSERT_TRUE(c.kind == WebCmd::Kind::Pick);
   TEST_ASSERT_EQUAL_INT(0, c.id);
-  TEST_ASSERT_FALSE(parse("C 5", c));
+  TEST_ASSERT_EQUAL_INT(12, c.seq);
+  TEST_ASSERT_FALSE(parse("C 3", c));      // 고르기 번호 없음 (옛 형식) → 거부
+  TEST_ASSERT_FALSE(parse("C 0", c));
+  TEST_ASSERT_FALSE(parse("C 5 1", c));
+  TEST_ASSERT_FALSE(parse("C 1 256", c));  // 0~255
+  TEST_ASSERT_FALSE(parse("C 1 -1", c));
+  TEST_ASSERT_FALSE(parse("C 1 x", c));
+  TEST_ASSERT_FALSE(parse("C 1 2 3", c));
+  TEST_ASSERT_FALSE(parse("C 1  2", c));
   TEST_ASSERT_FALSE(parse("C", c));
-  TEST_ASSERT_FALSE(parse("C x", c));
-  TEST_ASSERT_FALSE(parse("C 12", c));
-  TEST_ASSERT_FALSE(parse("C3", c));
+  TEST_ASSERT_FALSE(parse("C x 1", c));
+  TEST_ASSERT_FALSE(parse("C 12 1", c));
+  TEST_ASSERT_FALSE(parse("C3 1", c));
 }
 void test_state_json_too_small() {
   UiSnapshot s = {};

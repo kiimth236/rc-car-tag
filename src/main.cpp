@@ -89,9 +89,9 @@ static void handleCmd(rcar::Game& g, const rcar::WebCmd& c, uint32_t now) {
       break;
     case K::Pick:  // 추격차가 고르는 중일 때만 Game 이 받아들임
       if (c.id == 0) {
-        if (g.picking()) Serial.println("[\xEC\x9E\xA1\xEA\xB8\xB0] \xEC\xB7\xA8\xEC\x86\x8C");  // "[잡기] 취소"
-        g.onPickCancel(now);
-      } else if (g.onPick(c.id, now)) {
+        if (g.picking() && c.seq == g.pickSeq()) Serial.println("[\xEC\x9E\xA1\xEA\xB8\xB0] \xEC\xB7\xA8\xEC\x86\x8C");  // "[잡기] 취소"
+        g.onPickCancel(c.seq, now);  // 지난 고르기 화면의 취소는 무시
+      } else if (g.onPick(c.id, c.seq, now)) {  // 번호가 다르거나 마감이 지났으면 무시
         Serial.printf("[\xEC\x9E\xA1\xEA\xB8\xB0] %u\xEB\xB2\x88 \xEC\x9E\xA1\xEC\x9D\x8C\n", c.id);  // "[잡기] %u번 잡음"
       }
       break;
@@ -152,8 +152,9 @@ static void publishState(rcar::Game& g, uint32_t now) {
   s.distCm = frontCm >= 0 ? (int16_t)lroundf(fminf(frontCm, 9999.0f)) : -1;  // 안 쏠 때는 frontCm = −1
   s.names[0] = "";
   for (uint8_t i = 1; i <= 4; i++) s.names[i] = g.peerName(i);  // 내 칸은 Game 이 내 이름을 돌려줌
-  s.pickMask = g.pickCandidates();  // 추격차가 고르는 중일 때만 0 이 아님
+  s.pickMask = g.pickCandidates(now);  // 추격차가 고르는 중(마감 전)일 때만 0 이 아님
   s.pickMsLeft = g.pickMsLeft(now);
+  s.pickSeq = g.pickSeq();
   static char json[kStateJsonCap];
   if (rcar::buildStateJson(s, json, sizeof json) > 0) webPublish(json);
 }

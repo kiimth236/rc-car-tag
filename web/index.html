@@ -8,8 +8,8 @@
 <!--
   RC카 술래잡기 조종 화면 (차의 ESP32 가 보냄). 모양은 승인된 시안(220x450 픽셀 게임기)을 따름.
   - 화면은 차가 보내는 상태 JSON(web_proto.cpp buildStateJson)을 그대로 그림. 화면의 주인은 차.
-  - 폰 → 차 명령(글자): "J x y" "S" "G" "M <모드>" "T +/-" "P <번호>" "N <이름>" "C <번호>"(잡기 고르기, 0 = 취소)
-  - 잡기: 추격차 앞 센서가 자석(도주차)을 보면 추격차가 멈추고, 이 화면에 "누구 잡았어?" 버튼이 5초 동안 나옴 (상태 pick·pms)
+  - 폰 → 차 명령(글자): "J x y" "S" "G" "M <모드>" "T +/-" "P <번호>" "N <이름>" "C <번호> <pseq>"(잡기 고르기, 0 = 취소)
+  - 잡기: 추격차 앞 센서가 자석(도주차)을 보면 추격차가 멈추고, 이 화면에 "누구 잡았어?" 버튼이 5초 동안 나옴 (상태 pick·pms·pseq)
   - 크기 단위 u = 시안(220x450 게임기)의 1px. 아래 CSS 의 "36u" 는 JS 가 calc(var(--u)*36) 로 바꿈.
   - 시험: 주소 뒤 ?demo (3초마다 화면 차례로) 또는 ?demo=menu 등 (소켓 없이 가짜 상태).
 -->
@@ -96,6 +96,7 @@ b{font-weight:normal;text-shadow:.08em 0 currentColor}  /* 굵게 = 글꼴 1픽�
 .pk .k svg{width:33u;height:21u;display:block;flex:none}
 .pk .k small{font-size:9u}
 .pk .k:active{box-shadow:inset 0 4u 0 #306230;background:#9bbc0f}
+.pk .k.x{opacity:.3;box-shadow:none;border-style:dashed}.pk .k.x b{text-decoration:line-through}.pk .k.x:active{background:#8bac0f}
 .pk .no{border:3u solid #0f380f;background:#0f380f;color:#9bbc0f;text-align:center;font-size:14u;padding:5u}
 .pk .no:active{background:#306230}
 </style>
@@ -187,6 +188,7 @@ let online=false;      // 최근에 상태를 받고 있음
 let cur=0;             // 메뉴 커서
 let nameErr=false, composing=false, lastMode='';
 let jx=0,jy=0;         // 조이스틱 (−100~100)
+let pickSeen=-1,pickAt=0;  // 지금 보이는 고르기 번호(pseq)와 처음 보인 시각 — 막 뜬 0.3초 동안은 누름을 안 받음
 
 // 지금 조이스틱을 쓸 수 없는가 (LOCK 표시). 잠겨 있는 동안 50ms 신호는 J 0 0, 새로 누르기는 안 받음
 function isLocked(s){
@@ -237,7 +239,10 @@ function draw(){
     const nh=$('nh');
     nh.className=nameErr?'err':'';
     nh.textContent=!online?'연결 중…':nameErr?'2글자 · 한글/영문/숫자':'START 저장 · SELECT 취소';
-  }else if(kind==='pick')drawPick(s);
+  }else if(kind==='pick'){
+    if(s.pseq!==pickSeen){pickSeen=s.pseq;pickAt=Date.now()}   // 새 고르기 화면 (조이스틱 손가락이 버튼에 닿아도 무시하려고)
+    drawPick(s);
+  }
   else drawBlocks(s);
 
   // 조이스틱 칸 / 이름 입력 칸
@@ -252,12 +257,13 @@ function draw(){
   setH($('brand'),'<span>RC-CAR TAG</span>'+(s?`<span class="no">· ${esc(myName(s))} ${roleK(s)}</span>`:''));
 }
 
-// 잡기 고르기: 안 잡힌 참가 도주차마다 큰 버튼 + 취소 + 남은 초 (하나만 남아도 직접 누름)
+// 잡기 고르기: 이번 판 참가 도주차마다 자리 하나 (차 번호 순서로 고정). 안 잡힌 차 = 큰 버튼, 이미 잡힌 차 = 흐린 빈 자리
+// (버튼이 옆으로 밀려 엉뚱한 차를 누르지 않게). 하나만 남아도 직접 누름. 아래는 취소 + 남은 초
 function drawPick(s){
-  const c=ids(s.pick).filter(i=>i!=s.id),room=c.length>=3?52:c.length==2?80:160;
-  setH($('pk'),'<div class="hd"><b>누구 잡았어?</b><em id="pks"></em></div><div class="row">'+c.map(i=>{
-    const n=carName(s,i),named=!!(s.names&&s.names[i]);
-    return `<div class="k" data-k="${i}">${icon(0)}${B(n,20,room)}${named?`<small>${i}번</small>`:''}</div>`;
+  const slots=ids(s.part).filter(i=>i!=s.id),room=slots.length>=3?52:slots.length==2?80:160;
+  setH($('pk'),'<div class="hd"><b>누구 잡았어?</b><em id="pks"></em></div><div class="row">'+slots.map(i=>{
+    const n=carName(s,i),named=!!(s.names&&s.names[i]),on=bit(s.pick,i);
+    return `<div class="k${on?'':' x'}"${on?` data-k="${i}"`:''}>${icon(0)}${B(n,20,room)}${named?`<small>${i}번</small>`:''}</div>`;
   }).join('')+'</div><div class="no" data-k="0">취소</div>');
   $('pks').textContent=Math.max(1,Math.ceil((s.pms|0)/1000))+'초';   // 글자만 바꿔서 누르는 중인 버튼을 다시 그리지 않음
 }
@@ -413,7 +419,9 @@ $('lcd').addEventListener('pointerdown',e=>{
   const t=e.target.closest('[data-m],[data-t],[data-p],[data-k]');
   if(!t||!S||!online||S.spec)return;
   e.preventDefault();
-  if(t.dataset.k!==undefined){if(picking(S))send('C '+t.dataset.k)}   // 잡기 고르기 (0 = 취소)
+  if(t.dataset.k!==undefined){   // 잡기 고르기 (0 = 취소). 화면이 뜬 지 0.3초 안이면 무시, 고르기 번호를 같이 보냄
+    if(picking(S)&&S.pseq===pickSeen&&Date.now()-pickAt>=300)send('C '+t.dataset.k+' '+(S.pseq|0));
+  }
   else if(t.dataset.m&&S.mode==='menu'){cur=MENU.findIndex(m=>m[0]===t.dataset.m);draw();send('M '+t.dataset.m)}
   else if(t.dataset.t&&S.role==='chaser'&&S.mode==='lobby'&&S.phase==='idle')send('T '+t.dataset.t);
   else if(t.dataset.p&&S.role==='chaser'&&S.mode==='lobby'&&S.phase==='idle')send('P '+t.dataset.p);
@@ -432,7 +440,7 @@ document.addEventListener('contextmenu',e=>e.preventDefault());
 // ---------- 시험 모드 (?demo) ----------
 if(DEMO){
   const N=['','','민수','','지우'];
-  const base={id:2,role:'runner',name:'민수',mode:'lobby',phase:'idle',spec:0,me:0,lock:0,part:0,cm:0,elig:0,ms:0,sec:180,win:0,label:'stop',bat:76,bs:'ok',dist:32,names:N,pick:0,pms:0};
+  const base={id:2,role:'runner',name:'민수',mode:'lobby',phase:'idle',spec:0,me:0,lock:0,part:0,cm:0,elig:0,ms:0,sec:180,win:0,label:'stop',bat:76,bs:'ok',dist:32,names:N,pick:0,pms:0,pseq:0};
   const D={
     menu:{mode:'menu',lock:1},
     rename:{mode:'rename',lock:1},
@@ -445,8 +453,8 @@ if(DEMO){
     spec:{id:4,name:'지우',phase:'playing',spec:1,lock:1,ms:95000,part:12},
     overC:{id:1,role:'chaser',name:'',phase:'over',win:1,ms:41000,part:28,cm:28,elig:28,lock:1},
     overR:{phase:'over',win:2,ms:0,part:28,cm:16,lock:1},
-    pick:{id:1,role:'chaser',name:'',phase:'playing',ms:98000,part:28,cm:0,lock:1,pick:28,pms:3400},   // 3번은 이름 없음
-    pick1:{id:1,role:'chaser',name:'',phase:'playing',ms:41000,part:28,cm:12,lock:1,pick:16,pms:4900}
+    pick:{id:1,role:'chaser',name:'',phase:'playing',ms:98000,part:28,cm:0,lock:1,pick:28,pms:3400,pseq:3},   // 3번은 이름 없음
+    pick1:{id:1,role:'chaser',name:'',phase:'playing',ms:41000,part:28,cm:12,lock:1,pick:16,pms:4900,pseq:4},   // 2·3번은 이미 잡힘 → 흐린 자리
   };
   const keys=Object.keys(D),want=Q.get('demo');
   let k=keys.indexOf(want);

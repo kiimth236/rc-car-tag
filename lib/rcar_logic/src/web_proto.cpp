@@ -112,11 +112,17 @@ bool parseWebCmd(const char* text, size_t len, WebCmd& out) {
       out.id = (uint8_t)(p[1] - '0');
       out.kind = WebCmd::Kind::Toggle;
       return true;
-    case 'C':
-      if (end - p != 2 || p[0] != ' ' || p[1] < '0' || p[1] > '4') return false;
+    case 'C': {  // "C <0~4> <0~255>"
+      if (end - p < 4 || p[0] != ' ' || p[1] < '0' || p[1] > '4' || p[2] != ' ') return false;
       out.id = (uint8_t)(p[1] - '0');  // 0 = 취소
+      p += 3;
+      int n = 0, digits = 0;
+      while (p < end && *p >= '0' && *p <= '9' && digits < 4) { n = n * 10 + (*p - '0'); ++p; ++digits; }
+      if (digits == 0 || p != end || n > 255) return false;
+      out.seq = (uint8_t)n;
       out.kind = WebCmd::Kind::Pick;
       return true;
+    }
     case 'M': {
       if (p >= end || *p != ' ') return false;
       ++p;
@@ -163,13 +169,14 @@ size_t buildStateJson(const UiSnapshot& s, char* buf, size_t cap) {
       "{\"id\":%u,\"role\":\"%s\",\"name\":\"%s\",\"mode\":\"%s\",\"phase\":\"%s\","
       "\"spec\":%d,\"me\":%d,\"lock\":%d,\"part\":%u,\"cm\":%u,\"elig\":%u,"
       "\"ms\":%lu,\"sec\":%u,\"win\":%u,\"label\":\"%s\",\"bat\":%u,\"bs\":\"%s\",\"dist\":%d,"
-      "\"names\":[\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"],\"pick\":%u,\"pms\":%lu}",
+      "\"names\":[\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"],\"pick\":%u,\"pms\":%lu,\"pseq\":%u}",
       (unsigned)s.id, roleStr(s.role), safeName(s.name), modeStr(s.mode), phaseStr(s.phase),
       s.spectating ? 1 : 0, s.caughtMe ? 1 : 0, s.lock ? 1 : 0,
       (unsigned)s.participants, (unsigned)s.caughtMask, (unsigned)s.eligible,
       (unsigned long)s.msLeft, (unsigned)s.gameSec, (unsigned)s.winner, labelStr(s.label),
       (unsigned)s.battDeciV, bsStr(s.bs), (int)s.distCm,
-      nm[0], nm[1], nm[2], nm[3], nm[4], (unsigned)s.pickMask, (unsigned long)s.pickMsLeft);
+      nm[0], nm[1], nm[2], nm[3], nm[4], (unsigned)s.pickMask, (unsigned long)s.pickMsLeft,
+      (unsigned)s.pickSeq);
   if (n < 0 || (size_t)n >= cap) return 0;
   return (size_t)n;
 }

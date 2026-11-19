@@ -54,12 +54,6 @@ bool Game::takeBrake() {
   return b;
 }
 
-bool Game::takeRejoined() {
-  bool r = rejoined_;
-  rejoined_ = false;
-  return r;
-}
-
 // 새 판에 들어감. p = Countdown 이면 msLeft 는 카운트다운 남은 ms, Playing 이면 게임 남은 ms
 void Game::beginRound(uint16_t round, Phase p, uint32_t msLeft, uint32_t now) {
   round_ = round;
@@ -178,22 +172,24 @@ void Game::onHallTriggered(uint32_t now) {
   if (!hallArmed()) return;
   picking_ = true;
   pickUntil_ = now + cfg_.pickMs;
+  pickSeq_++;  // 지난 고르기 화면에서 늦게 누른 것을 가려내는 번호
   brake_ = true;
 }
 
-uint8_t Game::pickCandidates() const {
-  if (!picking_) return 0;
+bool Game::pickOpen(uint32_t now) const { return picking_ && !reached(now, pickUntil_); }
+
+uint8_t Game::pickCandidates(uint32_t now) const {
+  if (!pickOpen(now)) return 0;  // 마감 시각이 지나면 tick 전이라도 0
   return (uint8_t)(participants_ & ~caughtSet_);
 }
 
 uint32_t Game::pickMsLeft(uint32_t now) const {
-  if (!picking_ || reached(now, pickUntil_)) return 0;
+  if (!pickOpen(now)) return 0;
   return pickUntil_ - now;
 }
 
-bool Game::onPick(uint8_t id, uint32_t now) {
-  if (id < 1 || id > 4 || !(pickCandidates() & carBit(id))) return false;
-  if (reached(now, pickUntil_)) return false;  // 시간이 지난 뒤 늦게 누름
+bool Game::onPick(uint8_t id, uint8_t seq, uint32_t now) {
+  if (seq != pickSeq_ || id < 1 || id > 4 || !(pickCandidates(now) & carBit(id))) return false;  // 늦게·지난 화면에서 누름
   picking_ = false;
   caughtSet_ |= carBit(id);
   lockUntil_ = now + cfg_.chaserLockMs;
@@ -201,9 +197,14 @@ bool Game::onPick(uint8_t id, uint32_t now) {
   return true;
 }
 
-void Game::onPickCancel(uint32_t now) {
+void Game::onPickCancel(uint8_t seq, uint32_t now) {
   (void)now;
-  picking_ = false;  // 아무도 안 잡음, 잠금 없이 바로 다시 달림
+  if (seq == pickSeq_) picking_ = false;  // 아무도 안 잡음, 잠금 없이 바로 다시 달림
+}
+
+void Game::setPhoneOk(bool ok) {
+  phoneOk_ = ok;
+  if (!ok) picking_ = false;  // 폰이 끊기면 고를 수 없음 → 아무도 안 잡고 끝
 }
 
 void Game::notePeer(const Message& m, uint32_t now) {
@@ -257,7 +258,6 @@ void Game::runnerFollowChaser(const Message& m, uint32_t now) {
       spectating_ = false;
       beginRound(m.round, cp, m.msLeft, now);
       caught_ = (caughtSet_ & carBit(id_)) != 0;
-      if (cp == Phase::Playing) rejoined_ = true;
     } else if (mode_ != UiMode::Solo) {
       mode_ = UiMode::Lobby;  // 혼자 놀기가 아니면 관전
       beginRound(m.round, cp, m.msLeft, now);
@@ -345,7 +345,8 @@ bool Game::motorsEnabled(uint32_t now) const {
 
 bool Game::hallArmed() const {
   // 센서는 추격차 앞에만 (도주차는 자석만 달고 센서 없음)
-  return role_ == Role::Chaser && mode_ == UiMode::Lobby && phase_ == Phase::Playing && !picking_ &&
+  // 폰이 끊겼으면 고를 수 없으니 센서도 안 씀
+  return role_ == Role::Chaser && phoneOk_ && mode_ == UiMode::Lobby && phase_ == Phase::Playing && !picking_ &&
          (participants_ & ~caughtSet_) != 0;
 }
 

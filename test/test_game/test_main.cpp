@@ -57,6 +57,7 @@ struct Pair {
 static Game playingChaser(uint8_t runners = kMe) {
   Game c(Role::Chaser, 1);
   c.setMode(UiMode::Lobby);
+  c.setPhoneOk(true);
   for (uint8_t i = 2; i <= 4; i++)
     if (runners & (1 << i)) c.onMessage(status(i, Role::Runner, Phase::Idle, 0), 0);
   c.onStartPressed(0);
@@ -131,7 +132,7 @@ void test_catch_stops_both_and_chaser_resumes_after_1s() {
   TEST_ASSERT_FALSE(p.chaser.motorsEnabled(p.now));
   TEST_ASSERT_EQUAL(LedPattern::ChaserLocked, p.chaser.led(p.now));
   TEST_ASSERT_TRUE(p.runner.motorsEnabled(p.now));  // 고르기 전에는 도주차는 그대로
-  TEST_ASSERT_TRUE(p.chaser.onPick(2, p.now));
+  TEST_ASSERT_TRUE(p.chaser.onPick(2, p.chaser.pickSeq(), p.now));
   TEST_ASSERT_FALSE(p.chaser.picking());
   TEST_ASSERT_FALSE(p.chaser.motorsEnabled(p.now));  // 잡은 뒤 1초 잠금
   p.step(20);
@@ -151,7 +152,7 @@ void test_pick_sends_status_right_away() {
   c.tick(3100);
   drain(c, MsgType::Status);
   c.onHallTriggered(3105);
-  TEST_ASSERT_TRUE(c.onPick(2, 3110));
+  TEST_ASSERT_TRUE(c.onPick(2, c.pickSeq(), 3110));
   Message last;
   TEST_ASSERT_EQUAL_INT(1, drain(c, MsgType::Status, &last));  // 200ms 를 기다리지 않음
   TEST_ASSERT_EQUAL_UINT8(kMe, last.caughtMask);
@@ -192,7 +193,7 @@ void test_all_caught_ends_game_and_start_restarts() {
   TEST_ASSERT_TRUE(p.chaser.onStartPressed(p.now));
   p.step(3300);
   p.chaser.onHallTriggered(p.now);
-  p.chaser.onPick(2, p.now);
+  p.chaser.onPick(2, p.chaser.pickSeq(), p.now);
   p.step(300);
   TEST_ASSERT_EQUAL(Phase::Over, p.chaser.phase());
   TEST_ASSERT_EQUAL(Phase::Over, p.runner.phase());
@@ -207,6 +208,7 @@ void test_all_caught_ends_game_and_start_restarts() {
 void test_start_ignored_while_playing() {
   Game c(Role::Chaser, 1);
   c.setMode(UiMode::Lobby);
+  c.setPhoneOk(true);
   c.onMessage(status(2, Role::Runner, Phase::Idle, 0), 0);
   TEST_ASSERT_TRUE(c.onStartPressed(0));
   for (uint32_t t = 10; t <= 3100; t += 10) c.tick(t);
@@ -218,6 +220,7 @@ void test_start_ignored_while_playing() {
 void test_menu_runner_not_eligible() {
   Game c(Role::Chaser, 1);
   c.setMode(UiMode::Lobby);
+  c.setPhoneOk(true);
   c.onMessage(status(2, Role::Runner, Phase::Idle, 0), 0);
   Message menu4 = status(4, Role::Runner, Phase::Idle, 0);  // 4번은 메뉴 화면
   menu4.mode = (uint8_t)UiMode::Menu;
@@ -229,9 +232,9 @@ void test_menu_runner_not_eligible() {
   c.onMessage(status(2, Role::Runner, Phase::Playing, 1), t);
   c.onMessage(menu4, t);
   c.onHallTriggered(t + 10);
-  TEST_ASSERT_EQUAL_UINT8(kMe, c.pickCandidates());  // 4번은 고르기 버튼에도 없음
-  TEST_ASSERT_FALSE(c.onPick(4, t + 10));
-  TEST_ASSERT_TRUE(c.onPick(2, t + 10));
+  TEST_ASSERT_EQUAL_UINT8(kMe, c.pickCandidates(t + 10));  // 4번은 고르기 버튼에도 없음
+  TEST_ASSERT_FALSE(c.onPick(4, c.pickSeq(), t + 10));
+  TEST_ASSERT_TRUE(c.onPick(2, c.pickSeq(), t + 10));
   c.onMessage(menu4, t + 10);
   c.tick(t + 20);
   TEST_ASSERT_EQUAL(Phase::Over, c.phase());  // 4번은 참가가 아니라 2번만 잡혀도 끝

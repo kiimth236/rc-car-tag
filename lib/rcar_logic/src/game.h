@@ -40,22 +40,23 @@ class Game {
   bool caught() const { return caught_; }
   uint16_t round() const { return round_; }
   bool motorsEnabled(uint32_t now) const;
-  bool hallArmed() const;  // 추격차 · 게임 중 · 안 잡힌 참가 도주차 있음 · 고르는 중 아님
+  bool hallArmed() const;  // 추격차 · 폰 연결 · 게임 중 · 안 잡힌 참가 도주차 있음 · 고르는 중 아님
   LedPattern led(uint32_t now) const;
   uint32_t countdownMsLeft(uint32_t now) const;
 
   // 잡기 고르기 (추격차): 센서가 울리면 멈추고 폰에 안 잡힌 참가 도주차 버튼 + 취소를 pickMs 동안 보임
   bool picking() const { return picking_; }
-  uint8_t pickCandidates() const;           // 고르는 중이면 participants & ~caught, 아니면 0
-  uint32_t pickMsLeft(uint32_t now) const;  // 고르는 중 남은 ms, 아니면 0
-  bool onPick(uint8_t id, uint32_t now);    // 그 차를 잡음 (후보일 때만 true) → 고르기 끝 · 잠깐 잠금 · 상태 바로 보냄
-  void onPickCancel(uint32_t now);          // 취소: 아무도 안 잡고 바로 다시 달림
+  uint8_t pickSeq() const { return pickSeq_; }       // 고르기 번호: 새로 열 때마다 +1 (폰이 C 에 같이 보냄)
+  uint8_t pickCandidates(uint32_t now) const;        // 열려 있으면(마감 전) participants & ~caught, 아니면 0
+  uint32_t pickMsLeft(uint32_t now) const;           // 열려 있으면 남은 ms, 아니면 0
+  bool onPick(uint8_t id, uint8_t seq, uint32_t now);  // 그 차를 잡음 (seq 가 지금 고르기이고 후보일 때만 true) → 끝 · 잠깐 잠금 · 상태 바로 보냄
+  void onPickCancel(uint8_t seq, uint32_t now);      // 취소 (seq 가 지금 고르기일 때만): 아무도 안 잡고 바로 다시 달림
 
   // 화면 모드 · 참가 고르기 · 시간 · 이름
   UiMode mode() const { return mode_; }
   bool setMode(UiMode m);       // 참가 중(카운트다운·게임 중) Lobby 떠나기는 거부(false)
   void onSelect(uint32_t now);  // SELECT 버튼
-  void setPhoneOk(bool ok) { phoneOk_ = ok; }
+  void setPhoneOk(bool ok);     // 추격차가 고르는 중에 false 가 되면 고르기를 바로 끝냄 (아무도 안 잡음)
   void setName(const char* utf8);  // validName 아니면 무시
   const char* name() const { return name_; }
   const char* peerName(uint8_t id) const;  // 1~4, 모르면 ""
@@ -69,7 +70,6 @@ class Game {
   bool spectating() const { return spectating_; }  // 이번 판 관전 (카운트다운·게임 중만, 결과 화면에서는 false)
   uint32_t msLeft(uint32_t now) const;  // 카운트다운: 카운트다운 남은 ms, 게임 중: 게임 남은 ms, 결과: 끝난 순간 남은 ms, 대기 0
   bool roundRunningNearby(uint32_t now) const;  // 내가 또는 최근 본 추격차가 카운트다운·게임 중
-  bool takeRejoined();  // 도주차가 이미 진행 중인 판(게임 중)에 상태 메시지로 들어왔으면 한 번 true
 
  private:
   struct Peer {
@@ -86,6 +86,7 @@ class Game {
   static bool reached(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
   static uint8_t carBit(uint8_t id) { return (uint8_t)(1u << id); }
   bool running() const { return phase_ == Phase::Countdown || phase_ == Phase::Playing; }
+  bool pickOpen(uint32_t now) const;  // 고르는 중이고 마감 전
   bool inRound() const { return (participants_ & carBit(id_)) && !spectating_; }  // 이번 판 참가 (도주차)
   Message make(MsgType t, uint32_t now) const;
   void push(const Message& m);
@@ -105,7 +106,6 @@ class Game {
   bool brake_ = false;
   bool phoneOk_ = false;
   bool spectating_ = false;
-  bool rejoined_ = false;
   Winner winner_ = Winner::None;
   uint8_t battDeciV_ = 0;
   uint16_t gameSec_;
@@ -115,6 +115,7 @@ class Game {
   uint32_t startRepeatUntil_ = 0, nextStartRepeat_ = 0;
   bool picking_ = false;  // 추격차: 센서가 울려 폰에서 누구인지 고르는 중
   uint32_t pickUntil_ = 0;
+  uint8_t pickSeq_ = 0;
   uint32_t lastChaserSeen_ = 0;
   Peer peers_[5] = {};        // 차 번호 1~4
   uint8_t excluded_ = 0;      // 추격차: 대기 화면에서 뺀 차 (비트 i = 차 i)

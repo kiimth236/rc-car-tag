@@ -20,7 +20,7 @@
  *    l  LED              b  배터리 측정    c V 배터리 보정 (예: c 7.52)
  *    u  초음파 거리       m  모터 방향      n  최소 듀티      d  주행 데모
  *    s  정지 시험(전압 강하)                 x  모터 정지
- *    g  홀 센서 측정 (추격차 앞)             k  잡힘 기준 저장 (자석 5cm)  예: k / k 35
+ *    g  홀 센서 측정 (추격차 앞)             k  잡힘 기준 저장 (자석 약 3cm)  예: k / k 35
  *       (센서는 추격차 앞에만. 도주차는 센서 없이 자석만 4면에 답니다)
  *    r  차 번호·역할      예: r 1 chaser / r 2 runner
  *    f  모터 PWM 주파수   예: f 1000
@@ -253,7 +253,7 @@ void printMenu() {
   Serial.println(" u  초음파 거리          m  모터 방향 (바퀴 띄움)");
   Serial.println(" n  최소 듀티 (바퀴 띄움) d  주행 데모 (바퀴 띄움)");
   Serial.println(" s  정지 시험 (바퀴 잡음) x  모터 정지");
-  Serial.println(" g  홀 센서 측정 (추격차 앞) k  잡힘 기준 저장 (자석 5cm)  예: k / k 35");
+  Serial.println(" g  홀 센서 측정 (추격차 앞) k  잡힘 기준 저장 (자석 약 3cm)  예: k / k 35");
   Serial.println(" r  차 번호·역할  예: r 1 chaser / r 2 runner");
   Serial.println(" f  모터 PWM 주파수  예: f 1000      i  설정 보기 / i reset");
   Serial.println("================================================================");
@@ -559,7 +559,7 @@ void cmdThreshold(const String& arg) {
   if (!hallInstalledHere()) return;
   if (v <= 0.0f) {
     if (hallBaseline <= 0.0f) { Serial.println("먼저 g 로 기준값을 재세요 (자석 멀리)."); return; }
-    Serial.println("[잡힘 기준] 자석을 추격차 앞 센서 정면에서 정확히 5cm, 같은 높이에 두세요. 1초 동안 잽니다.");
+    Serial.println("[잡힘 기준] 자석을 추격차 앞 센서 정면 약 3cm, 같은 높이에 두세요. 1초 동안 잽니다.");
     if (waitOrAbort(1500)) return;
     v = fabsf(measureHallAverage(1000) - hallBaseline);
     if (v < 10.0f) {
@@ -569,7 +569,7 @@ void cmdThreshold(const String& arg) {
   }
   S.hallThresholdMv = v;
   settingsSave(S);
-  Serial.printf("잡힘 기준을 %.1f mV 로 저장했습니다. (6cm 에서 g 의 변화량이 이 값보다 작아야 합니다)\n", v);
+  Serial.printf("잡힘 기준을 %.1f mV 로 저장했습니다. (자석을 6cm 이상 떼면 g 의 변화량이 이 값보다 작아야 합니다 — 멀리서 울리지 않게)\n", v);
   Serial.printf("  게임 중 한 번 울린 뒤에는 자석이 멀어져 변화량이 %.1f mV(절반) 아래로 내려가야 다시 울립니다.\n", v * 0.5f);
 }
 

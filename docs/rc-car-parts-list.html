@@ -125,9 +125,11 @@ const ART = {
   cell: S(`<rect x="10" y="26" width="96" height="32" rx="6" fill="#2d6cdf"/><rect x="10" y="26" width="16" height="32" rx="6" fill="#244f9e"/>
     <rect x="106" y="34" width="6" height="16" rx="2" fill="#c9ced6"/><text x="64" y="46" font-size="10" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="700">18650</text>
     <text x="17" y="46" font-size="10" text-anchor="middle" fill="#fff" font-family="sans-serif">−</text><text x="100" y="47" font-size="11" text-anchor="middle" fill="#fff" font-family="sans-serif">+</text>`),
-  holder: S(`<rect x="8" y="12" width="104" height="58" rx="4" fill="#1d1d1f"/><rect x="14" y="17" width="92" height="22" rx="10" fill="#333"/><rect x="14" y="44" width="92" height="22" rx="10" fill="#333"/>
-    <rect x="102" y="20" width="4" height="16" fill="#c9ced6"/><rect x="14" y="47" width="4" height="16" fill="#c9ced6"/>
-    <path d="M10 70 q-4 8 6 12" stroke="#d32f2f" stroke-width="3" fill="none"/><path d="M20 70 q0 8 10 12" stroke="#111" stroke-width="3" fill="none"/>`),
+  holder: S(`${[[4, 'A'], [62, 'B']].map(([x, k]) => `<rect x="${x}" y="8" width="54" height="52" rx="4" fill="#1d1d1f"/>
+    <rect x="${x + 4}" y="13" width="46" height="19" rx="8" fill="#333"/><rect x="${x + 4}" y="36" width="46" height="19" rx="8" fill="#333"/>
+    <rect x="${x + 46}" y="16" width="3" height="13" fill="#c9ced6"/><rect x="${x + 46}" y="39" width="3" height="13" fill="#c9ced6"/>
+    <text x="${x + 27}" y="27" font-size="9" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="700">${k}</text>
+    <path d="M${x + 12} 60 q-2 8 6 14" stroke="#d32f2f" stroke-width="3" fill="none"/><path d="M${x + 22} 60 q0 8 8 14" stroke="#111" stroke-width="3" fill="none"/>`).join('')}`),
   fuse: S(`<path d="M4 42 h22" stroke="#d32f2f" stroke-width="4"/><path d="M94 42 h22" stroke="#d32f2f" stroke-width="4"/>
     <rect x="24" y="30" width="36" height="24" rx="5" fill="#222"/><rect x="60" y="30" width="36" height="24" rx="5" fill="#2a2a2a"/>
     <rect x="34" y="62" width="52" height="14" rx="3" fill="#e8f1fb" stroke="#9aa1ab"/><rect x="34" y="62" width="9" height="14" fill="#c9ced6"/><rect x="77" y="62" width="9" height="14" fill="#c9ced6"/>
@@ -179,8 +181,8 @@ const common = [
   { a: 'tt', n: 'TT 기어모터', s: '선 달린 것. 앞바퀴 왼쪽 · 오른쪽', q: 2 },
   { a: 'wheel', n: '바퀴 65mm', s: 'TT모터 축에 끼움', q: 2 },
   { a: 'caster', n: '볼캐스터', s: '뒤쪽 가운데', q: 1 },
-  { a: 'cell', n: '18650 배터리', s: '보호회로 있는 셀', q: 2 },
-  { a: 'holder', n: '18650 2구 직렬 홀더', s: '빨강·검정 선 달린 것. 2개 직렬 = 7.4V', q: 1 },
+  { a: 'cell', n: '18650 배터리', s: '보호회로 있는 셀. 4개 모두 같은 종류·용량·구입일, 4개 함께 충전', q: 4 },
+  { a: 'holder', n: '18650 2구 병렬 홀더', s: 'A · B. 빨강·검정 선 달린 것. 2개를 직렬로 이어 7.4V (A 검정 ↔ B 빨강)', q: 2 },
   { a: 'fuse', n: '퓨즈 3A + 퓨즈 홀더', s: '안 씀 — 지금 구성에서 필요 없음', off: '안 씀' },
   { a: 'switch', n: '전원 스위치', s: '안 씀 — 지금 구성에서 필요 없음', off: '안 씀' },
   { a: 'breadboard', n: '미니 브레드보드', s: '5V · GND 레일', q: 1 },
@@ -202,7 +204,7 @@ const pages = {
     rows: [...common, jumper(10), { a: 'magnet', n: '네오디뮴 사각 자석', s: '20 × 10 × 5mm, N35. 두께(5mm) 방향 자화. 앞·뒤·왼·오른 면 가운데 1개씩', q: 4, role: true }],
     notes: [
       '<b>점퍼선 개수:</b> 수-수 2 = 5V 레일 2 · 수-암 3 = ESP32 전원 2 + GPIO34→GND 1 · 암-암 10 = 모터 신호 6 + LED 4<br><b>자석:</b> 넓은 면(20×10)이 바깥을 보게, 높이는 추격차 센서 높이에 맞춤',
-      '<b>⚠ 자석 주의:</b> 서로 붙을 때 손가락이 끼일 수 있고 쉽게 깨집니다. 폰·카드에서 멀리 두세요. 예비 2개쯤 더 사 두세요.<br><b>따로 준비:</b> 인두·납, 멀티미터, 양면테이프·글루건 (자석 고정)',
+      '<b>⚠ 자석 주의:</b> 서로 붙을 때 손가락이 끼일 수 있고 쉽게 깨집니다. 폰·카드에서 멀리 두세요. 예비 2개쯤 더 사 두세요.<br><b>따로 준비:</b> 인두·납, 멀티미터, 절연테이프 (홀더 이음 P0), 양면테이프 (홀더 2개 · 자석 고정)·글루건',
     ],
   },
   chase: {
@@ -212,7 +214,7 @@ const pages = {
     rows: [...common, jumper(13), { a: 'ky024', n: 'KY-024 홀 센서 모듈', s: '차 앞쪽 끝 가운데, 감지면이 앞을 보게. 도주차 자석을 감지 (A0 핀 있는 것. KY-003 ✕)', q: 1, role: true }],
     notes: [
       '<b>점퍼선 개수:</b> 수-수 2 = 5V 레일 2 · 수-암 3 = ESP32 전원 2 + GPIO34→GND 1 · 암-암 13 = 모터 신호 6 + LED 4 + <b>KY-024 3</b>',
-      '<b>⚠ KY-024는 3.3V로 켭니다</b> (ESP32 3V3 핀). D0 핀은 연결하지 않습니다.<br><b>따로 준비:</b> 인두·납, 멀티미터, 양면테이프·글루건 (센서 고정)',
+      '<b>⚠ KY-024는 3.3V로 켭니다</b> (ESP32 3V3 핀). D0 핀은 연결하지 않습니다.<br><b>따로 준비:</b> 인두·납, 멀티미터, 절연테이프 (홀더 이음 P0), 양면테이프 (홀더 2개 · 센서 고정)·글루건',
     ],
   },
 };

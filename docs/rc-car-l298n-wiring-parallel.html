@@ -354,6 +354,37 @@ svg .dot{stroke:var(--card);stroke-width:1.5}
   <label class="chk"><input type="checkbox" data-k="s11ma"><span>추격차: KY-024 + 는 3V3, A0는 VP(GPIO36), D0는 비움, 센서 칩 글자 면이 앞을 본다</span></label>
   <label class="chk"><input type="checkbox" data-k="s11mb"><span>추격차: 자석 없을 때 A0 ≈ 1.5~1.8V, 자석을 대면 값이 움직인다</span></label>
   <label class="chk"><input type="checkbox" data-k="s11mc"><span>도주차: 자석 4개를 앞·뒤·왼·오른 면 가운데에, 넓은 면이 바깥을 보게, 추격차 센서와 같은 높이로 붙였다</span></label>
+  <h3 id="s11cal">추격차 센서 감도 맞추기 (점검 프로그램 car1_test)</h3>
+  <div class="sum"><b>요약</b> — 자석이 센서에 <b>완전히 닿아야만 잡히면</b> 저장된 <b>"잡힘 기준" 숫자가 너무 큰 것</b>입니다. 점검 프로그램으로 거리별 변화량을 재서 아래 표에 적고, <b>3cm에서 잡히도록</b> 기준을 다시 저장합니다. 코드는 고치지 않습니다. 저장한 값은 본 프로그램을 다시 올려도 남습니다. <b>추격차를 만드는 사람</b>이 합니다.</div>
+  <div class="chips"><span class="chip">추격차 (KY-024 연결된 것)</span><span class="chip">노트북 + USB 케이블</span><span class="chip">도주차 자석 1개 (또는 예비 자석)</span><span class="chip">자 (30cm)</span></div>
+  <ol class="steps">
+    <li><b>준비:</b> 배터리는 없어도 됩니다. <b>P5(레일 → ESP32 5V)를 뽑고</b> 노트북에 USB로 연결한 뒤 점검 프로그램을 올리고 시리얼 모니터를 엽니다.<br><code>pio run -e car1_test -t upload</code> → <code>pio device monitor -e car1_test</code></li>
+    <li><code>i</code> 입력 → 화면의 <b>"잡힘 기준 … mV"</b> 숫자를 아래 표 맨 위 칸에 적습니다.</li>
+    <li>자석을 센서에서 <b>30cm 이상</b> 떨어뜨리고 <code>g</code> 입력 → "기준값 … mV"가 <b>1500~1800</b> 근처면 정상입니다. 이어서 한 줄씩 나오는 <b>변화량</b>을 10초 동안 보고, 그중 <b>가장 큰 값</b>을 표의 "흔들림" 칸에 적습니다.</li>
+    <li>(<code>g</code>를 계속 켜 둔 채로) 자석의 <b>넓은 면</b>이 센서 칩의 <b>글자 있는 면</b>을 정면으로 보게, 같은 높이에서 <b>1 → 2 → 3 → 4 → 5 → 6cm</b>에 각각 3초씩 두고 변화량을 적습니다. 다 적으면 <b>Enter</b>로 끝냅니다.</li>
+    <li><b>판단:</b>
+      <ul>
+        <li><b>3cm 값이 10mV 이상이고, 흔들림의 3배 이상</b> → 자석을 센서 정면 <b>3cm</b>에 두고 <code>k</code> 입력. 1초 동안 재서 그 값을 새 기준으로 저장합니다. (숫자로 직접 넣으려면 <code>k 15</code>처럼 3cm 값을 넣습니다.)</li>
+        <li><b>3cm 값이 작으면</b> (10mV 미만이거나 흔들림의 3배가 안 됨) → ① 센서 칩 글자 면이 정말 앞을 보는지, ② 자석 넓은 면이 센서를 보는지, ③ 높이가 같은지 고치고 4번부터 다시 잽니다. 그래도 작으면 <b>자석 2개를 겹쳐서</b> 다시 잽니다. 그래도 안 되면 표를 사진 찍어 <b>팀장에게</b> 보냅니다.</li>
+      </ul></li>
+    <li><b>확인:</b> 다시 <code>g</code> → 자석이 <b>3cm</b>일 때 줄 끝에 <b>"← 잡힘 범위"</b>가 뜨고, <b>6cm</b>일 때는 안 뜨면 성공입니다. 6cm에서도 뜨면 너무 예민한 것이니 <code>k</code>를 4cm에서 다시 합니다.</li>
+    <li>끝나면 <code>r 번호 chaser</code>가 저장돼 있는지 <code>i</code>로 보고, 팀장에게 "추격차 잡힘 기준 ○○mV로 저장"이라고 알려 줍니다. 본 프로그램은 팀장이 다시 올립니다.</li>
+  </ol>
+  <div class="tw"><table>
+    <tr><th>항목</th><th>값 (mV) — 직접 적기</th></tr>
+    <tr><td>저장돼 있던 잡힘 기준 (<code>i</code>)</td><td>&nbsp;</td></tr>
+    <tr><td>기준값 (<code>g</code> 첫 줄, 1500~1800 정상)</td><td>&nbsp;</td></tr>
+    <tr><td>흔들림 (자석 30cm 이상, 10초 중 가장 큰 변화량)</td><td>&nbsp;</td></tr>
+    <tr><td>1cm</td><td>&nbsp;</td></tr>
+    <tr><td>2cm</td><td>&nbsp;</td></tr>
+    <tr><td><b>3cm</b></td><td>&nbsp;</td></tr>
+    <tr><td>4cm</td><td>&nbsp;</td></tr>
+    <tr><td>5cm</td><td>&nbsp;</td></tr>
+    <tr><td>6cm</td><td>&nbsp;</td></tr>
+    <tr><td><b>새로 저장한 잡힘 기준</b> (<code>k</code>)</td><td>&nbsp;</td></tr>
+  </table></div>
+  <div class="box info"><b>왜 이렇게 하나요?</b> 처음 기준(30mV)은 계산으로 정한 값이라 실제 센서·자석·높이에 따라 맞지 않을 수 있습니다. 기준이 크면 자석이 닿아야만 잡히고, 너무 작으면 멀리서도 잡히거나 가만히 있어도 잡힙니다. 그래서 "흔들림의 3배 이상"인 3cm 값을 기준으로 씁니다. 모듈 위 <b>파란 다이얼(나사)</b>은 D0용이라 돌려도 이 값은 바뀌지 않습니다.</div>
+  <label class="chk"><input type="checkbox" data-k="s11md"><span>추격차: 표를 채웠고, <code>g</code>에서 3cm는 "← 잡힘 범위", 6cm는 아님을 확인했다</span></label>
 </section>
 
 <section id="s11">
@@ -420,6 +451,7 @@ svg .dot{stroke:var(--card);stroke-width:1.5}
     <tr><td>배터리를 넣어도 L298N LED가 안 켜짐</td><td>배터리 방향 · 홀더 A · B에 배터리가 다 들어 있는지 · P0(A 검정 ↔ B 빨강) 이음이 단단히 꼬였는지 · A 빨간 선 / B 검은 선이 +12V / GND 나사 단자에 꽉 물렸는지 · (스위치 달린 홀더면) 두 홀더 모두 스위치 ON</td></tr>
     <tr><td>선·홀더·P0 테이프 이음이 뜨거움, 타는 냄새</td><td><b>바로 배터리를 모두 뺍니다.</b> 빨간 선(+)과 검은 선(−)이 닿았는지 — 같은 홀더의 빨강 ↔ 검정 포함 (퓨즈가 없어서 위험) · P0 테이프가 풀려 구리가 보이는지 · 나사 단자 밖으로 구리가 보이는지 · 한 홀더 안의 두 셀 전압이 달랐는지 (4개 함께 다시 충전)</td></tr>
     <tr><td>폰 연결 후 달리기 시작하면 1~2초 만에 Wi-Fi가 끊기고 차가 멈춤</td><td>홀더 2개가 <b>직렬</b>인지 — L298N <b>+12V ↔ GND가 7.4V 이상</b>이어야 합니다 (4V 근처면 홀더 1개만 쓰거나 빨강끼리·검정끼리 이은 것, 2단계 그림 W) · 셀 4개가 충전되어 있는지 · P0 · P1 · P2 선이 꽉 물렸는지 · 470µF 극성</td></tr>
+    <tr><td>자석이 센서에 완전히 닿아야만 잡힘 (또는 멀리서도 잡힘)</td><td>잡힘 기준 숫자가 맞지 않습니다 — <a href="#s11cal">11단계 "추격차 센서 감도 맞추기"</a>로 거리별 변화량을 재고 <code>k</code>로 다시 저장 · 센서 칩 글자 면이 앞을 보는지 · 자석 넓은 면과 높이</td></tr>
     <tr><td>L298N +5V 단자가 0V</td><td>5V 점퍼가 빠졌는지 (1단계)</td></tr>
     <tr><td>ESP32 LED가 안 켜짐</td><td>P5가 5V 핀에 있는지 · P6 · 레일 전압</td></tr>
     <tr><td>한쪽 모터만 안 돔</td><td>그쪽 EN 선(왼쪽 모터 = ENB, 오른쪽 모터 = ENA)이 5V 핀이 아닌 입력 핀에 있는지(5V 핀이면 늘 최고 속도) · OUT 단자 나사(왼쪽 = OUT3·OUT4, 오른쪽 = OUT1·OUT2) · 모터 납땜</td></tr>

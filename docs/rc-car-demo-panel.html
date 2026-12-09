@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC카 기능 시연판</title>
+<style>
+@font-face{font-family:Galmuri;src:url(../web/Galmuri11.woff2) format("woff2");font-display:swap}
+:root{
+  --bg:#0f1420;--panel:#171e2e;--line:#2a3550;--text:#e8ecf5;--muted:#8d99b5;
+  --fwd:#3ddc84;--back:#ff9f43;--accent:#6c8cff;--stop:#5a6782;--danger:#ff5d6c;
+  --pixel:Galmuri,"Malgun Gothic",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 24px 32px}
+
+/* 위 띠 */
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.top h1{font:700 24px/1.2 var(--pixel);margin:0;letter-spacing:.5px}
+.top h1 small{display:block;font:500 13px/1.4 system-ui,sans-serif;color:var(--muted);letter-spacing:0;margin-top:4px}
+.grow{flex:1}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:14px;white-space:nowrap}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--stop)}
+.pill[data-s=on] i{background:var(--fwd);box-shadow:0 0 10px var(--fwd)}
+.pill[data-s=mock] i{background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.pill[data-s=wait] i,.pill[data-s=game] i{background:var(--back)}
+.btn{border:1px solid var(--line);background:var(--panel);padding:9px 16px;border-radius:10px;cursor:pointer;font-weight:600;transition:background .15s,border-color .15s,transform .1s}
+.btn:hover{border-color:var(--accent)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#0b1020}
+.btn:focus-visible,.key:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.note{margin:0 0 16px;padding:12px 16px;border-radius:12px;background:#2a1f12;border:1px solid #5a3d16;color:#ffd9a8;font-size:14px}
+.note[hidden]{display:none}
+
+/* 본문: 왼쪽 차 그림 · 오른쪽 버튼 */
+.main{display:grid;grid-template-columns:1.1fr .9fr;gap:18px}
+@media (max-width:860px){.main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card h2{font:700 15px/1.3 var(--pixel);margin:0 0 12px;color:var(--muted);letter-spacing:.5px}
+
+.state{text-align:center;margin-bottom:6px}
+.state .big{font:700 44px/1.15 var(--pixel);letter-spacing:1px;transition:color .2s}
+.state .why{color:var(--muted);font-size:15px;min-height:24px}
+
+.car{display:block;width:100%;max-width:560px;height:auto;margin:0 auto}
+.wheel-pct{font:700 22px var(--pixel)}
+.wheel-dir{font:600 14px system-ui,sans-serif}
+
+/* 버튼 판 */
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;user-select:none;-webkit-user-select:none;touch-action:none}
+.key{aspect-ratio:1.15;border-radius:14px;border:1px solid var(--line);background:#1d2539;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:background .12s,border-color .12s,transform .08s}
+.key b{font:700 28px/1 var(--pixel)}
+.key span{font-size:14px;color:var(--muted);font-weight:600}
+.key:hover{border-color:var(--accent)}
+.key.on{background:var(--accent);border-color:var(--accent);transform:scale(.96)}
+.key.on span{color:#0b1020}.key.on b{color:#0b1020}
+.key.stop{background:#26202a;border-color:#4a3440}
+.key.stop b{color:var(--danger)}
+
+.opts{margin-top:16px;display:grid;gap:12px}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.row label{font-size:14px;color:var(--muted)}
+input[type=range]{flex:1;accent-color:var(--accent);min-width:140px}
+.val{font:700 16px var(--pixel);min-width:52px;text-align:right}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--accent)}
+.kbd{font-size:13px;color:var(--muted)}
+kbd{font:600 12px system-ui;padding:2px 6px;border-radius:5px;border:1px solid var(--line);background:#0f1420;color:var(--text)}
+
+.info{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.tag{font-size:13px;padding:4px 10px;border-radius:8px;background:#0f1420;border:1px solid var(--line);color:var(--muted)}
+
+/* 쓰는 법 */
+.how{margin-top:18px}
+.how ol{margin:0;padding-left:22px;display:grid;gap:6px;font-size:15px}
+.how li b{color:var(--text)}
+.how .warn{margin-top:12px;font-size:14px;color:#ffd9a8}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <h1>RC카 기능 시연판<small>버튼을 누르면 받침 위 차의 바퀴가 게임과 똑같이 돕니다</small></h1>
+    <div class="grow"></div>
+    <span class="pill" id="pill" data-s="off" role="status" aria-live="polite"><i></i><span id="pillText">연결 안 됨</span></span>
+    <button class="btn primary" id="connect">차 연결</button>
+    <button class="btn" id="mock" title="차 없이 화면만 미리 봅니다">차 없이 미리 보기</button>
+  </div>
+
+  <p class="note" id="note" hidden></p>
+
+  <div class="main">
+    <section class="card" aria-label="바퀴 상태">
+      <div class="state">
+        <div class="big" id="label">멈춤</div>
+        <div class="why" id="why">두 바퀴 모두 멈춰 있어요</div>
+      </div>
+      <svg class="car" viewBox="0 0 600 420" role="img" aria-label="차를 위에서 본 그림. 앞이 위쪽">
+        <defs>
+          <clipPath id="clipL"><rect x="132" y="70" width="44" height="120" rx="12"/></clipPath>
+          <clipPath id="clipR"><rect x="424" y="70" width="44" height="120" rx="12"/></clipPath>
+        </defs>
+        <!-- 앞 표시 -->
+        <text x="300" y="26" text-anchor="middle" fill="#8d99b5" font-size="15" font-weight="700">▲ 앞</text>
+        <!-- 차체 -->
+        <rect x="182" y="44" width="236" height="320" rx="26" fill="#222c44" stroke="#3a4870" stroke-width="2"/>
+        <rect x="220" y="88" width="160" height="86" rx="10" fill="#1a2236" stroke="#33405f"/>
+        <text x="300" y="128" text-anchor="middle" fill="#8d99b5" font-size="14" font-weight="700">L298N</text>
+        <text x="300" y="150" text-anchor="middle" fill="#5d6a88" font-size="12">모터 드라이버</text>
+        <rect x="240" y="200" width="120" height="70" rx="8" fill="#1a2236" stroke="#33405f"/>
+        <text x="300" y="240" text-anchor="middle" fill="#8d99b5" font-size="14" font-weight="700">ESP32</text>
+        <!-- 축 -->
+        <line x1="176" y1="130" x2="220" y2="130" stroke="#3a4870" stroke-width="6"/>
+        <line x1="380" y1="130" x2="424" y2="130" stroke="#3a4870" stroke-width="6"/>
+        <!-- 볼캐스터 -->
+        <circle cx="300" cy="330" r="16" fill="#2c3754" stroke="#4a5a85" stroke-width="2"/>
+        <text x="300" y="394" text-anchor="middle" fill="#5d6a88" font-size="12">볼캐스터 (굴러가기만 함)</text>
+
+        <!-- 왼쪽 바퀴: 글자는 바퀴 바깥(왼쪽)에 -->
+        <g id="wheelL">
+          <rect x="132" y="70" width="44" height="120" rx="12" fill="#11161f" stroke="#4a5a85" stroke-width="2"/>
+          <g clip-path="url(#clipL)"><g id="treadL"></g></g>
+          <path id="arrowL" d="" fill="currentColor"/>
+          <text x="116" y="108" text-anchor="end" fill="#8d99b5" font-size="14" font-weight="600">왼쪽 바퀴</text>
+          <text class="wheel-pct" id="pctL" x="116" y="138" text-anchor="end" fill="#e8ecf5">0%</text>
+          <text class="wheel-dir" id="dirL" x="116" y="162" text-anchor="end" fill="#8d99b5">멈춤</text>
+        </g>
+        <!-- 오른쪽 바퀴: 글자는 바퀴 바깥(오른쪽)에 -->
+        <g id="wheelR">
+          <rect x="424" y="70" width="44" height="120" rx="12" fill="#11161f" stroke="#4a5a85" stroke-width="2"/>
+          <g clip-path="url(#clipR)"><g id="treadR"></g></g>
+          <path id="arrowR" d="" fill="currentColor"/>
+          <text x="484" y="108" fill="#8d99b5" font-size="14" font-weight="600">오른쪽 바퀴</text>
+          <text class="wheel-pct" id="pctR" x="484" y="138" fill="#e8ecf5">0%</text>
+          <text class="wheel-dir" id="dirR" x="484" y="162" fill="#8d99b5">멈춤</text>
+        </g>
+      </svg>
+      <div class="info" id="info"><span class="tag">차 정보: 연결하면 보입니다</span></div>
+    </section>
+
+    <section class="card" aria-label="조종 버튼">
+      <h2>조종 (누르고 있는 동안 돎)</h2>
+      <div class="pad" id="pad">
+        <button class="key" data-x="-71" data-y="71"  aria-label="좌회전"><b>↖</b><span>좌회전</span></button>
+        <button class="key" data-x="0"   data-y="100" aria-label="직진"><b>↑</b><span>직진</span></button>
+        <button class="key" data-x="71"  data-y="71"  aria-label="우회전"><b>↗</b><span>우회전</span></button>
+        <button class="key" data-x="-100" data-y="0"  aria-label="제자리 왼쪽"><b>⟲</b><span>제자리 왼쪽</span></button>
+        <button class="key stop" data-x="0" data-y="0" data-stop="1" aria-label="정지"><b>■</b><span>정지</span></button>
+        <button class="key" data-x="100" data-y="0"   aria-label="제자리 오른쪽"><b>⟳</b><span>제자리 오른쪽</span></button>
+        <button class="key" data-x="-71" data-y="-71" aria-label="뒤로 좌회전"><b>↙</b><span>뒤로 좌회전</span></button>
+        <button class="key" data-x="0"   data-y="-100" aria-label="후진"><b>↓</b><span>후진</span></button>
+        <button class="key" data-x="71"  data-y="-71" aria-label="뒤로 우회전"><b>↘</b><span>뒤로 우회전</span></button>
+      </div>
+      <div class="opts">
+        <div class="row">
+          <label for="speed">조이스틱 미는 정도</label>
+          <input type="range" id="speed" min="20" max="100" step="5" value="70">
+          <span class="val" id="speedVal">70%</span>
+        </div>
+        <label class="chk"><input type="checkbox" id="latch">손을 떼도 계속 돌기 (■ 정지로 멈춤)</label>
+        <div class="kbd">키보드: <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> (두 개 같이 = 대각선) · <kbd>Space</kbd> 정지</div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card how" aria-label="쓰는 법">
+    <h2>쓰는 법</h2>
+    <ol>
+      <li>차에 <b>시연 프로그램</b>을 올립니다: <code>pio run -e demo -t upload</code> (USB로 올릴 때는 <b>P5 선을 뺍니다</b>)</li>
+      <li>차를 <b>받침 위에</b> 올려 바퀴가 바닥에 닿지 않게 하고, 배터리를 끼웁니다 (모터는 배터리로 돕니다)</li>
+      <li>이 페이지를 <b>크롬이나 엣지</b>로 열고 <b>[차 연결]</b> → 목록에서 <b>CP210x (COM…)</b>를 고릅니다</li>
+      <li>버튼을 누르고 있으면 바퀴가 돕니다. 위 그림과 글자는 <b>차가 실제로 낸 값</b>으로 그립니다</li>
+    </ol>
+    <p class="warn">⚠ 시연이 끝나면 게임 프로그램(<code>esp32dev</code>)을 다시 올려야 그 차로 게임을 할 수 있습니다. USB 선이 빠지면 0.5초 안에 바퀴가 멈춥니다.</p>
+  </section>
+</div>
+
+<script>
+'use strict';
+// ---------- 상수 (게임 펌웨어와 같게) ----------
+const LB = {stop:'멈춤',fwd:'직진',back:'후진',left:'좌회전',right:'우회전',spinL:'제자리 왼쪽',spinR:'제자리 오른쪽',blocked:'앞 막힘'};
+const SEND_MS = 50;            // 폰 화면과 같은 주기
+const STALE_MS = 1200;         // 이만큼 S 줄이 안 오면 "차 응답 없음"
+
+const $ = id => document.getElementById(id);
+let port = null, reader = null, writer = null, mode = 'off';  // off | serial | mock
+let lastS = 0, sawGameFw = false;
+let held = null;               // 지금 누르고 있는 버튼 {x,y}
+const keys = new Set();        // 눌린 방향키
+let duty = {L:0, R:0, label:'stop'};
+
+// ---------- 화면 ----------
+function setPill(s, text){ $('pill').dataset.s = s; $('pillText').textContent = text; }
+function note(text){ const n=$('note'); if(text){n.textContent=text;n.hidden=false}else n.hidden=true; }
+
+function wheelWords(d){
+  const p = Math.round(Math.abs(d)/255*100);
+  if (Math.abs(d) < 5) return {p:0, dir:'멈춤'};
+  return {p, dir: d > 0 ? '앞으로' : '뒤로'};
+}
+function explain(L, R){
+  const a=Math.abs(L), b=Math.abs(R);
+  if (a<5 && b<5) return '두 바퀴 모두 멈춰 있어요';
+  if (a>=5 && b>=5 && (L<0)!==(R<0))
+    return L<0 ? '왼쪽 바퀴는 뒤로, 오른쪽 바퀴는 앞으로 → 제자리에서 왼쪽으로 돌아요'
+               : '왼쪽 바퀴는 앞으로, 오른쪽 바퀴는 뒤로 → 제자리에서 오른쪽으로 돌아요';
+  const fwd = (L+R) > 0, way = fwd ? '앞으로' : '뒤로';
+  const lo=Math.min(a,b), hi=Math.max(a,b);
+  if (lo*4 >= hi*3) return `두 바퀴가 ${a===b ? '' : '거의 '}같은 빠르기로 ${way} 돌아요`;
+  // 차 앞머리가 도는 쪽 = (왼쪽 − 오른쪽) 부호 (drive_label.cpp 와 같음). 뒤로 갈 때는 더 빠른 바퀴 쪽으로 앞머리가 돎
+  const faster = a > b ? '왼쪽' : '오른쪽';
+  const nose = (L - R) > 0 ? '오른쪽' : '왼쪽';
+  return fwd ? `${faster} 바퀴가 더 빨리 앞으로 돌아서 차가 ${nose}으로 꺾여요`
+             : `${faster} 바퀴가 더 빨리 뒤로 돌아서, 뒤로 가면서 차 앞머리가 ${nose}으로 돌아가요`;
+}
+const COLOR = d => Math.abs(d) < 5 ? 'var(--stop)' : d > 0 ? 'var(--fwd)' : 'var(--back)';
+function arrowPath(cx, d){
+  if (Math.abs(d) < 5) return '';
+  const up = d > 0, y0 = up ? 60 : 200, s = up ? -1 : 1;   // 바퀴 위(앞) 또는 아래(뒤)에 삼각형
+  return `M${cx-14},${y0} L${cx+14},${y0} L${cx},${y0+s*18} Z`;
+}
+function render(){
+  const {L, R, label} = duty;
+  $('label').textContent = LB[label] || '멈춤';
+  $('label').style.color = label==='stop' ? 'var(--text)' : 'var(--accent)';
+  $('why').textContent = explain(L, R);
+  for (const [k, d, cx] of [['L', L, 154], ['R', R, 446]]) {
+    const w = wheelWords(d);
+    $('pct'+k).textContent = w.p + '%';
+    $('pct'+k).style.fill = COLOR(d);
+    $('dir'+k).textContent = w.dir;
+    $('dir'+k).style.fill = COLOR(d);
+    $('arrow'+k).setAttribute('d', arrowPath(cx, d));
+    $('arrow'+k).style.color = COLOR(d);
+  }
+}
+
+// 바퀴 무늬: 듀티만큼 위(앞)/아래(뒤)로 흐름
+const TREAD_GAP = 16;
+function buildTread(id, x){
+  const g = $(id); let h = '';
+  for (let i = -1; i < 10; i++) h += `<rect x="${x}" y="${70 + i*TREAD_GAP}" width="44" height="6" rx="2" fill="#3a4870"/>`;
+  g.innerHTML = h;
+}
+buildTread('treadL', 132); buildTread('treadR', 424);
+const off = {L:0, R:0}; let lastT = performance.now();
+function animate(t){
+  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  for (const k of ['L','R']) {
+    const d = duty[k];
+    off[k] = (off[k] - d/255 * 160 * dt) % TREAD_GAP;   // 앞으로 = 무늬가 위로
+    $('tread'+k).setAttribute('transform', `translate(0 ${off[k]})`);
+  }
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+
+// ---------- 입력 → 보낼 조이스틱 ----------
+function scale(){ return +$('speed').value / 100; }
+// 지금 누른 방향 (버튼 판 좌표 그대로, 미는 정도 곱하기 전)
+function baseVec(){
+  if (held) return held;
+  let x = (keys.has('ArrowRight')?1:0) - (keys.has('ArrowLeft')?1:0);
+  let y = (keys.has('ArrowUp')?1:0) - (keys.has('ArrowDown')?1:0);
+  if (x && y) { x *= 71; y *= 71; } else { x *= 100; y *= 100; }
+  return {x, y};
+}
+function wanted(){
+  const v = baseVec(), s = scale();
+  return {x: Math.round(v.x*s), y: Math.round(v.y*s)};
+}
+function markKeys(){
+  const v = baseVec(), moving = v.x !== 0 || v.y !== 0;
+  document.querySelectorAll('.key').forEach(k => {
+    k.classList.toggle('on', moving && !k.dataset.stop && +k.dataset.x === v.x && +k.dataset.y === v.y);
+  });
+}
+function press(btn){
+  if (btn.dataset.stop) { held = null; keys.clear(); }
+  else held = {x:+btn.dataset.x, y:+btn.dataset.y};
+  markKeys();
+}
+function release(){
+  if ($('latch').checked) return;
+  held = null; markKeys();
+}
+$('pad').addEventListener('pointerdown', e => {
+  const b = e.target.closest('.key'); if (!b) return;
+  e.preventDefault(); b.setPointerCapture?.(e.pointerId); press(b);
+});
+$('pad').addEventListener('pointerup', release);
+$('pad').addEventListener('pointercancel', release);
+$('pad').addEventListener('lostpointercapture', release);
+$('pad').addEventListener('contextmenu', e => e.preventDefault());
+$('pad').addEventListener('keydown', e => {             // 탭으로 고른 버튼을 Enter/Space 로
+  const b = e.target.closest('.key'); if (!b || (e.key!=='Enter' && e.key!==' ')) return;
+  e.preventDefault(); e.stopPropagation(); press(b);
+});
+$('pad').addEventListener('keyup', e => { if (e.key==='Enter'||e.key===' ') release(); });
+$('latch').addEventListener('change', () => { if (!$('latch').checked) { held = null; markKeys(); } });
+$('speed').addEventListener('input', () => $('speedVal').textContent = $('speed').value + '%');
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('.key')) return;
+  if (e.key.startsWith('Arrow')) { e.preventDefault(); keys.add(e.key); held = null; markKeys(); }
+  else if (e.key === ' ') { e.preventDefault(); keys.clear(); held = null; markKeys(); }
+});
+addEventListener('keyup', e => { if (e.key.startsWith('Arrow') && !$('latch').checked) { keys.delete(e.key); markKeys(); } });
+addEventListener('blur', () => { keys.clear(); if (!$('latch').checked) held = null; markKeys(); });  // 창을 벗어나면 손 뗀 걸로
+
+// ---------- USB 연결 (Web Serial) ----------
+async function connect(){
+  if (!('serial' in navigator)) { note('이 브라우저는 USB 연결을 못 합니다. 크롬이나 엣지로 이 파일을 다시 여세요.'); return; }
+  if (mode === 'serial') return disconnect();
+  stopMock();
+  try {
+    port = await navigator.serial.requestPort({filters:[
+      {usbVendorId:0x10C4}, {usbVendorId:0x1A86}, {usbVendorId:0x0403}, {usbVendorId:0x303A}]});
+    await port.open({baudRate:115200});
+  } catch (e) {
+    port = null;
+    if (e && e.name === 'NotFoundError') return;                 // 고르기 창을 닫음
+    note('포트를 못 열었습니다. 다른 프로그램(VS Code 시리얼 모니터 등)이 이 포트를 쓰고 있으면 닫고 다시 누르세요. (' + (e && e.message) + ')');
+    return;
+  }
+  mode = 'serial'; lastS = 0; sawGameFw = false; note('');
+  $('connect').textContent = '연결 끊기';
+  setPill('wait', '차 응답 기다리는 중');
+  writer = port.writable.getWriter();
+  send('?');
+  readLoop();
+}
+async function disconnect(){
+  mode = 'off';
+  try { await writer?.write(new TextEncoder().encode('J 0 0\n')); } catch {}
+  try { await reader?.cancel(); } catch {}
+  try { writer?.releaseLock(); } catch {}
+  try { await port?.close(); } catch {}
+  port = reader = writer = null;
+  $('connect').textContent = '차 연결';
+  setPill('off', '연결 안 됨');
+  duty = {L:0, R:0, label:'stop'}; render();
+}
+async function send(text){
+  if (mode !== 'serial' || !writer) return;
+  try { await writer.write(new TextEncoder().encode(text + '\n')); } catch { /* 끊김은 readLoop 가 처리 */ }
+}
+async function readLoop(){
+  const dec = new TextDecoderStream();
+  const done = port.readable.pipeTo(dec.writable).catch(() => {});
+  reader = dec.readable.getReader();
+  let buf = '';
+  try {
+    for (;;) {
+      const {value, done: end} = await reader.read();
+      if (end) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i).replace(/\r$/, '')); buf = buf.slice(i + 1); }
+      if (buf.length > 2000) buf = '';
+    }
+  } catch {}
+  if (mode === 'serial') { await disconnect(); note('USB 연결이 끊겼습니다. 선을 확인하고 [차 연결]을 다시 누르세요.'); }
+  await done;
+}
+function onLine(line){
+  if (line.startsWith('S ')) {
+    const p = line.split(' ');
+    if (p.length >= 5) {
+      duty = {L:+p[1]||0, R:+p[2]||0, label:p[3]};
+      lastS = performance.now();
+      if (mode === 'serial') setPill('on', '연결됨 · 시연 프로그램');
+      note(''); render();
+    }
+  } else if (line.startsWith('I ')) {
+    const kv = Object.fromEntries(line.slice(2).split(' ').map(t => t.split('=')));
+    showInfo(kv);
+  } else if (/\[RC카\]|^폰 |점검 메뉴|RC카 점검 프로그램/.test(line)) {
+    sawGameFw = true;
+  }
+}
+function showInfo(kv){
+  const tags = [
+    `${kv.car && kv.car !== '0' ? kv.car + '번 차' : '차 번호 없음'}`,
+    `좌우 바꿈 ${kv.swap === '1' ? '켬' : '끔'}`,
+    `최소 출력 ${kv.minL}/${kv.minR}`,
+    `방향 반전 ${kv.invL === '1' ? '켬' : '끔'}/${kv.invR === '1' ? '켬' : '끔'}`,
+    `조향 배율 ${kv.gain}`,
+    kv.ver || '',
+  ].filter(Boolean);
+  $('info').innerHTML = tags.map(t => `<span class="tag">${t.replace(/[<>&]/g, '')}</span>`).join('');
+}
+
+// 50ms 마다 조이스틱 (폰 화면과 같음: 가운데여도 J 0 0 → 연결 유지)
+setInterval(() => {
+  const v = wanted();
+  if (mode === 'serial') {
+    send(`J ${v.x} ${v.y}`);
+    if (lastS && performance.now() - lastS > STALE_MS) setPill('wait', '차 응답 없음');
+    if (!lastS && sawGameFw) { setPill('game', '시연 프로그램이 아님');
+      note('이 차에는 게임 프로그램(또는 점검 프로그램)이 들어 있습니다. 시연 프로그램을 올리세요: pio run -e demo -t upload'); }
+  } else if (mode === 'mock') mockInput = v;
+}, SEND_MS);
+if ('serial' in navigator) navigator.serial.addEventListener('disconnect', e => { if (e.target === port && mode === 'serial') disconnect(); });
+$('connect').addEventListener('click', connect);
+
+// ---------- 차 없이 미리 보기: 게임 펌웨어 계산을 그대로 옮김 (drive_math.cpp · drive.cpp · drive_label.cpp) ----------
+const MIN_DUTY = 90, MAX_DUTY = 255, RAMP = 13, GAIN = 0.6;
+let mockTimer = null, mockInput = {x:0, y:0}, mockCur = {L:0, R:0};
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+function cmdToDuty(c){ c = clamp(c, -1, 1); const a = Math.abs(c); if (a < 0.02) return 0;
+  const d = MIN_DUTY + Math.round(a * (MAX_DUTY - MIN_DUTY)); return c > 0 ? d : -d; }
+function ramp(cur, tgt){ if (tgt === 0) return 0; if (cur !== 0 && (cur > 0) !== (tgt > 0)) tgt = 0;
+  return cur + clamp(tgt - cur, -RAMP, RAMP); }
+function classify(L, R){ const a = Math.abs(L), b = Math.abs(R), mL = a >= 5, mR = b >= 5;
+  if (!mL && !mR) return 'stop';
+  if (mL && mR && (L < 0) !== (R < 0)) return L < 0 ? 'spinL' : 'spinR';
+  const hi = Math.max(a, b), lo = (mL && mR) ? Math.min(a, b) : 0;
+  if (lo * 4 >= hi * 3) return (L + R) > 0 ? 'fwd' : 'back';
+  return (L - R) > 0 ? 'right' : 'left'; }
+function startMock(){
+  if (mode === 'serial') return;
+  if (mode === 'mock') return stopMock();
+  mode = 'mock'; mockCur = {L:0, R:0};
+  setPill('mock', '미리 보기 (차 없음)'); $('mock').textContent = '미리 보기 끄기';
+  $('info').innerHTML = '<span class="tag">미리 보기: 차 대신 이 화면이 게임과 같은 계산을 합니다 (최소 출력 90 가정)</span>';
+  let tick = 0;
+  mockTimer = setInterval(() => {
+    const thr = mockInput.y / 100, st = mockInput.x / 100 * GAIN;
+    const l = clamp(thr + st, -1, 1), r = clamp(thr - st, -1, 1);
+    mockCur.L = ramp(mockCur.L, cmdToDuty(l)); mockCur.R = ramp(mockCur.R, cmdToDuty(r));
+    if (++tick % 10 === 0) { duty = {L:mockCur.L, R:mockCur.R, label:classify(mockCur.L, mockCur.R)}; render(); }
+  }, 10);
+}
+function stopMock(){
+  if (mode !== 'mock') return;
+  clearInterval(mockTimer); mode = 'off';
+  setPill('off', '연결 안 됨'); $('mock').textContent = '차 없이 미리 보기';
+  $('info').innerHTML = '<span class="tag">차 정보: 연결하면 보입니다</span>';
+  duty = {L:0, R:0, label:'stop'}; render();
+}
+$('mock').addEventListener('click', startMock);
+
+if (!('serial' in navigator)) note('이 브라우저는 USB 연결을 못 합니다. 크롬이나 엣지로 여세요. ([차 없이 미리 보기]는 됩니다)');
+render();
+</script>
+</body>
+</html>

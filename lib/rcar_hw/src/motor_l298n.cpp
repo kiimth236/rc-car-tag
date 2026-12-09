@@ -38,3 +38,11 @@ void L298NMotor::coast() {
   digitalWrite(in1_, LOW);
   digitalWrite(in2_, LOW);
 }
+
+void L298NMotor::swapPins(L298NMotor& a, L298NMotor& b) {
+  a.coast();  // 바꾸기 전에 둘 다 멈춤 (도는 채로 핀이 바뀌면 옛 핀이 켜진 채 남음)
+  b.coast();
+  uint8_t en = a.en_, in1 = a.in1_, in2 = a.in2_, ch = a.ch_;
+  a.en_ = b.en_; a.in1_ = b.in1_; a.in2_ = b.in2_; a.ch_ = b.ch_;
+  b.en_ = en; b.in1_ = in1; b.in2_ = in2; b.ch_ = ch;
+}

@@ -11,6 +11,7 @@ CarSettings settingsDefaults() {
   s.role = rcar::Role::Runner;
   s.invertL = s.invertR = false;
   s.minDutyL = s.minDutyR = cfg::MIN_DUTY_DEFAULT;
+  s.swapLR = false;
   s.vbatK = cfg::VBAT_K_DEFAULT;
   s.hallThresholdMv = cfg::HALL_THRESHOLD_MV_DEFAULT;
   s.pwmHz = cfg::MOTOR_PWM_HZ_DEFAULT;
@@ -40,6 +41,7 @@ CarSettings settingsLoad() {
   s.invertR = p.getBool("invR", s.invertR);
   s.minDutyL = p.getInt("minL", s.minDutyL);
   s.minDutyR = p.getInt("minR", s.minDutyR);
+  s.swapLR = p.getBool("swap", s.swapLR);
   s.vbatK = p.getFloat("k", s.vbatK);
   s.hallThresholdMv = p.getFloat("hallTh", s.hallThresholdMv);
   s.pwmHz = p.getUInt("pwmHz", s.pwmHz);
@@ -64,6 +66,7 @@ void settingsSave(const CarSettings& s) {
   p.putBool("invR", s.invertR);
   p.putInt("minL", s.minDutyL);
   p.putInt("minR", s.minDutyR);
+  p.putBool("swap", s.swapLR);
   p.putFloat("k", s.vbatK);
   p.putFloat("hallTh", s.hallThresholdMv);
   p.putUInt("pwmHz", s.pwmHz);

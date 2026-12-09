@@ -1,6 +1,6 @@
 /*
  * =====================================================================
- *  RC카 하드웨어 점검 프로그램 (car1_test)          v2.2  2026-12-06
+ *  RC카 하드웨어 점검 프로그램 (car1_test)          v2.3  2026-12-09
  * =====================================================================
  *  L298N판입니다. 배선 가이드(rc-car-l298n-wiring.html) 12단계 다음에 씁니다.
  *  USB 시리얼 모니터(115200)에서 "명령 글자 + Enter".
@@ -24,6 +24,7 @@
  *       (센서는 추격차 앞에만. 도주차는 센서 없이 자석만 4면에 답니다)
  *    r  차 번호·역할      예: r 1 chaser / r 2 runner
  *    f  모터 PWM 주파수   예: f 1000
+ *    w  좌우 확인 (조이스틱 왼쪽인데 차가 오른쪽으로 갈 때)  예: w / w on / w off
  *    i  설정 보기 / i reset 초기화
  * =====================================================================
  */
@@ -37,7 +38,7 @@
 #include "settings.h"
 #include "sonar.h"
 
-#define CAR1_TEST_VERSION "v2.2 (2026-12-06, L298N, 추격차 센서, 병렬 홀더 2개 직렬)"
+#define CAR1_TEST_VERSION "v2.3 (2026-12-09, L298N, 추격차 센서, 병렬 홀더 2개 직렬, 좌우 바꿈 w)"
 
 constexpr int      DUTY_TEST = 130;        // 방향·동작 시험용 (약 51%)
 constexpr float    TURN_INNER_RATIO = 0.4f;
@@ -49,9 +50,13 @@ L298NMotor motorL(cfg::PIN_L_EN, cfg::PIN_L_A, cfg::PIN_L_B, cfg::CH_MOTOR_L);  
 L298NMotor motorR(cfg::PIN_R_EN, cfg::PIN_R_A, cfg::PIN_R_B, cfg::CH_MOTOR_R);  // OUT1·OUT2
 
 // where = 이 모터가 꽂힌 L298N 단자와 신호 핀 (rcar_config.h 의 PIN_L_* / PIN_R_* 와 같아야 함)
+// 좌우 바꿈(S.swapLR)이 켜진 차는 applySettings 가 두 모터의 단자와 where 를 서로 바꿈
 struct MotorRef { L298NMotor* m; const char* name; bool left; const char* where; };
-MotorRef refL{&motorL, "왼쪽", true,  "OUT3·OUT4, 신호 ENB·IN3·IN4"};
-MotorRef refR{&motorR, "오른쪽", false, "OUT1·OUT2, 신호 ENA·IN1·IN2"};
+const char* const WHERE_OUT34 = "OUT3·OUT4, 신호 ENB·IN3·IN4";
+const char* const WHERE_OUT12 = "OUT1·OUT2, 신호 ENA·IN1·IN2";
+MotorRef refL{&motorL, "왼쪽", true,  WHERE_OUT34};
+MotorRef refR{&motorR, "오른쪽", false, WHERE_OUT12};
+bool pinsSwapped = false;                     // 지금 motorL · motorR 의 단자가 바뀌어 있는가 (S.swapLR 를 따라감)
 
 // ============================ LED · 핀 준비 · 설정 ============================
 void ledColor(uint8_t r, uint8_t g, uint8_t b) { ledWrite({r, g, b}); }
@@ -65,6 +70,12 @@ void setupPins() {
 }
 
 void applySettings() {
+  if (S.swapLR != pinsSwapped) {              // 좌우 바꿈: 왼쪽 모터 = OUT1·OUT2, 오른쪽 모터 = OUT3·OUT4
+    L298NMotor::swapPins(motorL, motorR);
+    pinsSwapped = S.swapLR;
+  }
+  refL.where = pinsSwapped ? WHERE_OUT12 : WHERE_OUT34;
+  refR.where = pinsSwapped ? WHERE_OUT34 : WHERE_OUT12;
   motorL.begin(S.pwmHz);
   motorR.begin(S.pwmHz);
   motorL.setInvert(S.invertL);
@@ -224,7 +235,7 @@ bool batteryOkForMotors() {
     // "  → 모터가 안 돌면 홀더 A·B 에 배터리 4개가 다 들어 있는지, 두 홀더가 직렬(A 검정 ↔ B 빨강)인지 확인하세요."
     Serial.printf("[\xEA\xB2\xBD\xEA\xB3\xA0] \xEB\xB0\xB0\xED\x84\xB0\xEB\xA6\xAC\xEA\xB0\x80 %.2f V \xEB\xA1\x9C \xEC\x9D\xBD\xED\x9E\x99\xEB\x8B\x88\xEB\x8B\xA4 (0V \xEA\xB7\xBC\xEC\xB2\x98).\n"
                   "  \xE2\x86\x92 \xEC\x9D\xB4\xEB\xB2\x88 \xEA\xB5\xAC\xEC\x84\xB1\xEC\x9D\x80 \xEB\xB0\xB0\xED\x84\xB0\xEB\xA6\xAC\xEB\xA5\xBC \xEC\x9E\xAC\xEC\xA7\x80 \xEC\x95\x8A\xEC\x8A\xB5\xEB\x8B\x88\xEB\x8B\xA4 (GPIO34 \xEB\xA5\xBC GND \xEC\x97\x90 \xEC\x97\xB0\xEA\xB2\xB0). \xEA\xB7\xB8\xEB\x9E\x98\xEC\x84\x9C 0V \xEA\xB0\x80 \xEC\xA0\x95\xEC\x83\x81\xEC\x9D\xB4\xEB\x8B\x88 \xEC\x95\x84\xEB\x9E\x98 \xEC\xA7\x88\xEB\xAC\xB8\xEC\x97\x90 y \xEB\xA5\xBC \xEC\xB9\x98\xEC\x84\xB8\xEC\x9A\x94.\n"
-                  "  \xE2\x86\x92 \xEB\xAA\xA8\xED\x84\xB0\xEA\xB0\x80 \xEC\x95\x88 \xEB\x8F\x8C\xEB\xA9\xB4 \xED\x99\x80\xEB\x8D\x94 A\xC2\xB7B \xEC\x97\x90 \xEB\xB0\xB0\xED\x84\xB0\xEB\xA6\xAC 4\xEA\xB0\x9C\xEA\xB0\x80 \xEB\x8B\xA4 \xEB\x93\xA4\xEC\x96\xB4 \xEC\x9E\x88\xEB\x8A\x94\xEC\xA7\x80, \xEB\x91\x90 \xED\x99\x80\xEB\x8D\x94\xEA\xB0\x80 \xEC\xA7\x81\xEB\xA0\xAC(A \xEA\xB2\x80\xEC\xA0\x95 \xE2\x86\x94 B \xEB\xB9\xA8\xEA\xB0\x95)\xEC\x9D\xB8\xEC\xA7\x80 \xED\x99\x95\xEC\x9D\xB8\xED\x95\x98\xEC\x84\xB8\xEC\x9A\x94.\n", v);
+                  "  \xE2\x86\x92 \xEB\xAA\xA8\xED\x84\xB0\xEA\xB0\x80 \xEC\x95\x88 \xEB\x8F\x8C\xEB\xA9\xB4 \xED\x99\x80\xEB\x8D\x94 A\xC2\xB7" "B \xEC\x97\x90 \xEB\xB0\xB0\xED\x84\xB0\xEB\xA6\xAC 4\xEA\xB0\x9C\xEA\xB0\x80 \xEB\x8B\xA4 \xEB\x93\xA4\xEC\x96\xB4 \xEC\x9E\x88\xEB\x8A\x94\xEC\xA7\x80, \xEB\x91\x90 \xED\x99\x80\xEB\x8D\x94\xEA\xB0\x80 \xEC\xA7\x81\xEB\xA0\xAC(A \xEA\xB2\x80\xEC\xA0\x95 \xE2\x86\x94 B \xEB\xB9\xA8\xEA\xB0\x95)\xEC\x9D\xB8\xEC\xA7\x80 \xED\x99\x95\xEC\x9D\xB8\xED\x95\x98\xEC\x84\xB8\xEC\x9A\x94.\n", v);
     // "그래도 모터를 시험할까요? (이번 구성은 y 가 정상)"
     return askYesNo("\xEA\xB7\xB8\xEB\x9E\x98\xEB\x8F\x84 \xEB\xAA\xA8\xED\x84\xB0\xEB\xA5\xBC \xEC\x8B\x9C\xED\x97\x98\xED\x95\xA0\xEA\xB9\x8C\xEC\x9A\x94? (\xEC\x9D\xB4\xEB\xB2\x88 \xEA\xB5\xAC\xEC\x84\xB1\xEC\x9D\x80 y \xEA\xB0\x80 \xEC\xA0\x95\xEC\x83\x81)");
   }
@@ -256,6 +267,7 @@ void printMenu() {
   Serial.println(" g  홀 센서 측정 (추격차 앞) k  잡힘 기준 저장 (자석 약 3cm)  예: k / k 35");
   Serial.println(" r  차 번호·역할  예: r 1 chaser / r 2 runner");
   Serial.println(" f  모터 PWM 주파수  예: f 1000      i  설정 보기 / i reset");
+  Serial.println(" w  좌우 확인 (조이스틱 왼쪽인데 차가 오른쪽으로 갈 때, 바퀴 띄움)  예: w / w on / w off");
   Serial.println("================================================================");
 }
 
@@ -424,6 +436,54 @@ void cmdMinDuty() {
   Serial.println("\n(본 프로그램이 이 최소 듀티를 씁니다. i 로 볼 수 있어요.)");
 }
 
+// 좌우 바꿈을 켜거나 끔. 방향 반전 · 최소 듀티는 모터(단자)를 따라가야 하므로 왼쪽 · 오른쪽 값도 서로 바꿔 저장
+void setSwap(bool on) {
+  if (S.swapLR == on) return;
+  allStop();
+  S.swapLR = on;
+  bool inv = S.invertL;  S.invertL = S.invertR;    S.invertR = inv;
+  int minD = S.minDutyL; S.minDutyL = S.minDutyR;  S.minDutyR = minD;
+  settingsSave(S);
+  applySettings();
+}
+
+void printSwapState() {
+  Serial.printf("  좌우 바꿈: %s  (왼쪽 모터 = L298N %s, 오른쪽 모터 = L298N %s)\n", S.swapLR ? "켬" : "끔",
+                S.swapLR ? "OUT1·OUT2" : "OUT3·OUT4", S.swapLR ? "OUT3·OUT4" : "OUT1·OUT2");
+}
+
+// 조이스틱을 왼쪽으로 밀었는데 차가 오른쪽으로 가는 차 = 두 모터가 L298N 에 좌우 반대로 꽂힌 차.
+// 선을 다시 꽂지 않고 프로그램에서 단자를 바꿔 씀 (차마다 저장)
+void cmdSwap(const String& arg) {
+  if (arg.equalsIgnoreCase("on") || arg.equalsIgnoreCase("off")) {
+    setSwap(arg.equalsIgnoreCase("on"));
+    Serial.println("\n[좌우 바꿈] 저장했습니다.");
+    printSwapState();
+    return;
+  }
+  Serial.println("\n[좌우 확인]  ※ 바퀴를 바닥에서 띄우세요 (차를 들거나 받침 위에)");
+  Serial.println("  (왼쪽 · 오른쪽 = 차를 뒤에서 앞쪽으로 바라봤을 때의 왼쪽 · 오른쪽)");
+  printSwapState();
+  if (!batteryOkForMotors()) return;
+  if (!askYesNo("바퀴가 떠 있고 배터리가 들어 있나요?")) return;
+  Serial.println("\n--- 프로그램이 '왼쪽'으로 알고 있는 모터만 1.5초 돌립니다 ---");
+  if (!driveFor(DUTY_TEST, 0, 1500)) return;
+  delay(300);
+  int c = askChoice("어느 쪽 바퀴가 돌았나요?  1=왼쪽 바퀴  2=오른쪽 바퀴  3=안 돌았다", 3);
+  if (c == 1) {
+    Serial.println("  → 정상입니다. 바꾸지 않았습니다.");
+  } else if (c == 2) {
+    setSwap(!S.swapLR);
+    Serial.println("  → 좌우가 반대였습니다. 바꿔서 저장했습니다. (모터 선을 다시 꽂을 필요 없음)");
+    printSwapState();
+    Serial.println("  w 로 한 번 더 확인하고, m(모터 방향)도 다시 확인하세요.");
+  } else if (c == 3) {
+    Serial.println("  → 안 돌면 m(모터 방향)으로 배선부터 확인하세요.");
+  } else {
+    Serial.println("  입력이 없어 바꾸지 않았습니다.");
+  }
+}
+
 void cmdDrive() {
   Serial.println("\n[주행 동작 데모]  ※ 바퀴를 띄우세요. 각 동작 후 정지합니다. (아무 글자 + Enter = 중단)");
   if (!batteryOkForMotors()) return;
@@ -501,6 +561,7 @@ void cmdPins() {
   Serial.println("\n[배선 확인] 핀을 하나씩 3.3V(HIGH)로 만듭니다. 한 번에 한 핀만 켜므로 모터는 돌지 않습니다.");
   Serial.println("  멀티미터(DC V)의 검정 프로브는 GND, 빨강 프로브는 아래 안내한 모듈 핀에 대세요. 약 3.3V 면 정상, 0V 면 선이 빠졌거나 다른 핀에 꽂힌 것입니다.");
   Serial.println("  Enter = 다음 핀, q + Enter = 끝내기");
+  if (S.swapLR) Serial.println("  ※ 이 차는 좌우 바꿈(w)이 켜져 있어, 아래 안내의 '왼쪽 모터' · '오른쪽 모터'가 실제로는 서로 반대입니다. 핀 이름(ENA · IN1 …)은 그대로 맞습니다.");
   allStop();
   for (const PinStep& p : list) {
     Serial.printf("\n> %s = HIGH  →  %s 핀을 재 보세요 (약 3.3V)\n", p.gpio, p.target);
@@ -633,6 +694,7 @@ void cmdInfo(const String& arg) {
   Serial.printf("  프로그램 버전      : %s\n", CAR1_TEST_VERSION);
   Serial.printf("  차 번호 · 역할     : %d번 · %s  (0 = 아직 안 정함, r 로 정하기)\n", S.carId, S.role == rcar::Role::Chaser ? "추격" : "도주");
   Serial.printf("  배터리 보정계수    : %.3f  (기본 %.3f)\n", S.vbatK, cfg::VBAT_K_DEFAULT);
+  Serial.printf("  좌우 바꿈          : %s  (왼쪽 모터 = L298N %s)  w 로 바꾸기\n", S.swapLR ? "켬" : "끔", S.swapLR ? "OUT1·OUT2" : "OUT3·OUT4");
   Serial.printf("  방향 반전 (왼/오)  : %s / %s\n", S.invertL ? "켬" : "끔", S.invertR ? "켬" : "끔");
   Serial.printf("  최소 듀티 (왼/오)  : %d / %d\n", S.minDutyL, S.minDutyR);
   Serial.printf("  모터 PWM           : %lu Hz,  지금 최대 듀티 %d / 255\n", (unsigned long)S.pwmHz, dutyMax());
@@ -681,6 +743,7 @@ void loop() {
     case 'k': cmdThreshold(arg);           break;
     case 'r': cmdRole(arg);                break;
     case 'f': cmdPwm(arg);                 break;
+    case 'w': cmdSwap(arg);                break;
     case 'i': cmdInfo(arg);                break;
     case 'x': allStop(); ledColor(0, 0, 0); Serial.println("모터 정지."); break;
     default:  Serial.printf("모르는 명령 '%s' — ? 를 입력하면 메뉴가 나옵니다.\n", line.c_str()); break;

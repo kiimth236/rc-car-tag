@@ -47,6 +47,7 @@ static rcar::Phase prevPhase = rcar::Phase::Idle;
 static rcar::LinkWatch pad(cfg::PAD_RX_TIMEOUT_MS);
 static int8_t joyX = 0, joyY = 0;  // 마지막 조이스틱 (−100~100)
 static bool everConnected = false;
+static bool lastEnabled = false;  // 진단 로그용: 마지막 제어 주기에 모터가 허용됐는가
 static uint32_t lastConnected = 0;  // 마지막으로 "연결"이었던 시각 (phoneOk 유예용)
 
 static constexpr size_t kStateJsonCap = 640;  // web_control.cpp 의 kJsonCap 과 같게
@@ -167,6 +168,7 @@ void setup() {
   analogInputsBegin();
   if (cfg::SONAR_INSTALLED) sonarBegin();
   S = settingsLoad();
+  if (S.swapLR) L298NMotor::swapPins(motorL, motorR);  // 모터가 좌우 반대로 꽂힌 차: 왼쪽 = OUT1·OUT2, 오른쪽 = OUT3·OUT4
   motorL.begin(S.pwmHz);
   motorR.begin(S.pwmHz);
   motorL.setInvert(S.invertL);
@@ -178,6 +180,9 @@ void setup() {
   Serial.printf("\n[RC\xEC\xB9\xB4] \xEC\xB0\xA8 %d\xEB\xB2\x88 %s \xC2\xB7 \xEC\xA7\x81\xEC\xA0\x84 \xEB\xA6\xAC\xEC\x85\x8B \xEC\x9B\x90\xEC\x9D\xB8 %d%s\n", S.carId,
                 S.role == rcar::Role::Chaser ? "\xEC\xB6\x94\xEA\xB2\xA9" : "\xEB\x8F\x84\xEC\xA3\xBC", (int)rr,
                 rr == ESP_RST_BROWNOUT ? " (\xEC\xA0\x84\xEC\x95\x95 \xEB\xB6\x80\xEC\xA1\xB1! \xEB\xB0\xB0\xEC\x84\xA0\xC2\xB7\xEC\xBB\xA4\xED\x8C\xA8\xEC\x8B\x9C\xED\x84\xB0\xC2\xB7\xEB\xB0\xB0\xED\x84\xB0\xEB\xA6\xAC \xED\x99\x95\xEC\x9D\xB8)" : "");
+  // "설정: 좌우 바꿈 %d · 방향 반전 L%d R%d · 최소 출력 L%d R%d · PWM %uHz"  (점검 프로그램 w · m · n · f 로 저장한 값)
+  Serial.printf("\xEC\x84\xA4\xEC\xA0\x95: \xEC\xA2\x8C\xEC\x9A\xB0 \xEB\xB0\x94\xEA\xBF\x88 %d \xC2\xB7 \xEB\xB0\xA9\xED\x96\xA5 \xEB\xB0\x98\xEC\xA0\x84 L%d R%d \xC2\xB7 \xEC\xB5\x9C\xEC\x86\x8C \xEC\xB6\x9C\xEB\xA0\xA5 L%d R%d \xC2\xB7 PWM %uHz\n",
+                (int)S.swapLR, (int)S.invertL, (int)S.invertR, S.minDutyL, S.minDutyR, (unsigned)S.pwmHz);
   if (rr == ESP_RST_BROWNOUT) blinkBoot({cfg::LED_LEVEL, 0, cfg::LED_LEVEL}, 3);  // 보라 3번
   // "[주의] 차 번호가 없습니다. car1_test 의 r 명령으로 정하세요 (지금은 혼자 놀기만)."
   if (S.carId == 0) Serial.println("[\xEC\xA3\xBC\xEC\x9D\x98] \xEC\xB0\xA8 \xEB\xB2\x88\xED\x98\xB8\xEA\xB0\x80 \xEC\x97\x86\xEC\x8A\xB5\xEB\x8B\x88\xEB\x8B\xA4. car1_test \xEC\x9D\x98 r \xEB\xAA\x85\xEB\xA0\xB9\xEC\x9C\xBC\xEB\xA1\x9C \xEC\xA0\x95\xED\x95\x98\xEC\x84\xB8\xEC\x9A\x94 (\xEC\xA7\x80\xEA\xB8\x88\xEC\x9D\x80 \xED\x98\xBC\xEC\x9E\x90 \xEB\x86\x80\xEA\xB8\xB0\xEB\xA7\x8C).");
@@ -279,6 +284,7 @@ void loop() {
 
   if (due(now, nextControl, cfg::CONTROL_PERIOD_MS)) {
     bool enabled = connected && battery.state() != rcar::BatteryState::Cutoff && g.motorsEnabled(now);
+    lastEnabled = enabled;
     float throttle = connected ? joyY / 100.0f : 0.0f;
     float steer = connected ? joyX / 100.0f * cfg::STEER_GAIN : 0.0f;
     drive.command(throttle, steer);
@@ -292,10 +298,15 @@ void loop() {
 
   if (due(now, nextUi, cfg::UI_PUSH_MS)) publishState(g, now);
 
-  if (due(now, nextLog, 1000)) {
+  // 진단: 조이스틱을 밀거나 모터가 도는 동안은 0.25초마다 찍음
+  bool moving = joyX != 0 || joyY != 0 || drive.dutyL() != 0 || drive.dutyR() != 0;
+  if (moving && (int32_t)(nextLog - now) > 250) nextLog = now;
+  if (due(now, nextLog, moving ? 250 : 1000)) {
     // "폰 %s · 모드 %s · 배터리 %.2fV (%d) · 단계 %d · 판 %u · 잡힘 %d · 앞 %.1fcm · 홀Δ %.1fmV"
-    Serial.printf("\xED\x8F\xB0 %s \xC2\xB7 \xEB\xAA\xA8\xEB\x93\x9C %s \xC2\xB7 \xEB\xB0\xB0\xED\x84\xB0\xEB\xA6\xAC %.2fV (%d) \xC2\xB7 \xEB\x8B\xA8\xEA\xB3\x84 %d \xC2\xB7 \xED\x8C\x90 %u \xC2\xB7 \xEC\x9E\xA1\xED\x9E\x98 %d \xC2\xB7 \xEC\x95\x9E %.1fcm \xC2\xB7 \xED\x99\x80\xCE\x94 %.1fmV\n",
+    Serial.printf("\xED\x8F\xB0 %s \xC2\xB7 \xEB\xAA\xA8\xEB\x93\x9C %s \xC2\xB7 \xEB\xB0\xB0\xED\x84\xB0\xEB\xA6\xAC %.2fV (%d) \xC2\xB7 \xEB\x8B\xA8\xEA\xB3\x84 %d \xC2\xB7 \xED\x8C\x90 %u \xC2\xB7 \xEC\x9E\xA1\xED\x9E\x98 %d \xC2\xB7 \xEC\x95\x9E %.1fcm \xC2\xB7 \xED\x99\x80\xCE\x94 %.1fmV",
                   connected ? "\xEC\x97\xB0\xEA\xB2\xB0" : "\xEB\x8C\x80\xEA\xB8\xB0", modeName(g.mode()), battery.filtered(), (int)battery.state(),
                   (int)g.phase(), g.round(), (int)g.caught(), frontCm, hall.delta());
+    // " · 조이 %d,%d · 출력 L%d R%d · 허용 %d"  (조이 = 폰에서 온 값 x,y / 출력 = 모터 듀티, 부호가 방향 / 허용 = 모터를 돌려도 되는가)
+    Serial.printf(" \xC2\xB7 \xEC\xA1\xB0\xEC\x9D\xB4 %d,%d \xC2\xB7 \xEC\xB6\x9C\xEB\xA0\xA5 L%d R%d \xC2\xB7 \xED\x97\x88\xEC\x9A\xA9 %d\n", (int)joyX, (int)joyY, drive.dutyL(), drive.dutyR(), (int)lastEnabled);
   }
 }

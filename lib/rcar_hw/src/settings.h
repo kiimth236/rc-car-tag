@@ -8,6 +8,9 @@ struct CarSettings {
   rcar::Role role;
   bool invertL, invertR;
   int minDutyL, minDutyR;
+  // 왼쪽 · 오른쪽 모터가 L298N 에 반대로 꽂힌 차 (왼쪽 = OUT1·OUT2, 오른쪽 = OUT3·OUT4) → 프로그램이 단자를 바꿔 씀.
+  // invertL · minDutyL 등은 언제나 "차의 왼쪽 모터" 값 (단자가 아니라 바퀴 기준)
+  bool swapLR;
   float vbatK;
   float hallThresholdMv;
   uint32_t pwmHz;

@@ -12,6 +12,9 @@ class L298NMotor {
   void brake();  // IN1 = IN2 = HIGH, EN = 255 → 급정지
   void coast();  // EN = 0
   int duty() const { return duty_; }
+  // 두 모터의 단자(핀 · PWM 채널)를 서로 바꿈. 방향 반전 값은 그대로 둠.
+  // 왼쪽 · 오른쪽 모터가 L298N 에 반대로 꽂힌 차(설정 swapLR)에서 씀. 바꾼 뒤 두 모터 모두 begin() 을 다시 부를 것
+  static void swapPins(L298NMotor& a, L298NMotor& b);
 
  private:
   uint8_t en_, in1_, in2_, ch_;

@@ -125,11 +125,14 @@ const ART = {
   cell: S(`<rect x="10" y="26" width="96" height="32" rx="6" fill="#2d6cdf"/><rect x="10" y="26" width="16" height="32" rx="6" fill="#244f9e"/>
     <rect x="106" y="34" width="6" height="16" rx="2" fill="#c9ced6"/><text x="64" y="46" font-size="10" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="700">18650</text>
     <text x="17" y="46" font-size="10" text-anchor="middle" fill="#fff" font-family="sans-serif">−</text><text x="100" y="47" font-size="11" text-anchor="middle" fill="#fff" font-family="sans-serif">+</text>`),
-  holder: S(`${[[4, 'A'], [62, 'B']].map(([x, k]) => `<rect x="${x}" y="8" width="54" height="52" rx="4" fill="#1d1d1f"/>
+  holder: S(`${[[33, '']].map(([x, k]) => `<rect x="${x}" y="8" width="54" height="52" rx="4" fill="#1d1d1f"/>
     <rect x="${x + 4}" y="13" width="46" height="19" rx="8" fill="#333"/><rect x="${x + 4}" y="36" width="46" height="19" rx="8" fill="#333"/>
     <rect x="${x + 46}" y="16" width="3" height="13" fill="#c9ced6"/><rect x="${x + 46}" y="39" width="3" height="13" fill="#c9ced6"/>
     <text x="${x + 27}" y="27" font-size="9" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="700">${k}</text>
     <path d="M${x + 12} 60 q-2 8 6 14" stroke="#d32f2f" stroke-width="3" fill="none"/><path d="M${x + 22} 60 q0 8 8 14" stroke="#111" stroke-width="3" fill="none"/>`).join('')}`),
+  powerbank: S(`<rect x="14" y="14" width="74" height="56" rx="9" fill="#2b2f36"/><rect x="22" y="24" width="30" height="8" rx="3" fill="#5ee08a"/>
+    <text x="51" y="56" font-size="10" text-anchor="middle" fill="#fff" font-family="sans-serif" font-weight="700">5V</text><rect x="88" y="36" width="8" height="12" rx="2" fill="#c9ced6"/>
+    <path d="M96 42 h8 q10 0 10 12 v14" stroke="#555" stroke-width="4" fill="none" stroke-linecap="round"/>`),
   fuse: S(`<path d="M4 42 h22" stroke="#d32f2f" stroke-width="4"/><path d="M94 42 h22" stroke="#d32f2f" stroke-width="4"/>
     <rect x="24" y="30" width="36" height="24" rx="5" fill="#222"/><rect x="60" y="30" width="36" height="24" rx="5" fill="#2a2a2a"/>
     <rect x="34" y="62" width="52" height="14" rx="3" fill="#e8f1fb" stroke="#9aa1ab"/><rect x="34" y="62" width="9" height="14" fill="#c9ced6"/><rect x="77" y="62" width="9" height="14" fill="#c9ced6"/>
@@ -181,12 +184,13 @@ const common = [
   { a: 'tt', n: 'TT 기어모터', s: '선 달린 것. 앞바퀴 왼쪽 · 오른쪽', q: 2 },
   { a: 'wheel', n: '바퀴 65mm', s: 'TT모터 축에 끼움', q: 2 },
   { a: 'caster', n: '볼캐스터', s: '뒤쪽 가운데', q: 1 },
-  { a: 'cell', n: '18650 배터리', s: '보호회로 있는 셀. 4개 모두 같은 종류·용량·구입일, 4개 함께 충전', q: 4 },
-  { a: 'holder', n: '18650 2구 병렬 홀더', s: 'A · B. 빨강·검정 선 달린 것. 2개를 직렬로 이어 7.4V (A 검정 ↔ B 빨강)', q: 2 },
+  { a: 'cell', n: '18650 배터리', s: '모터 전원. 보호회로 있는 셀. 2개 모두 같은 종류·용량·구입일, 2개 함께 충전', q: 2 },
+  { a: 'holder', n: '18650 2구 병렬 홀더', s: '빨강·검정 선 달린 것. 1개 = 3.7V. 빨강 → L298N +12V, 검정 → GND', q: 1 },
+  { a: 'powerbank', n: '보조배터리 + USB 선', s: 'ESP32 전원. 작고 가벼운 것. ESP32 USB 포트에 맞는 선', q: 1 },
   { a: 'fuse', n: '퓨즈 3A + 퓨즈 홀더', s: '안 씀 — 지금 구성에서 필요 없음', off: '안 씀' },
   { a: 'switch', n: '전원 스위치', s: '안 씀 — 지금 구성에서 필요 없음', off: '안 씀' },
-  { a: 'breadboard', n: '미니 브레드보드', s: '5V · GND 레일', q: 1 },
-  { a: 'cap470', n: '전해 커패시터 470µF', s: '10V 이상. 긴 다리 = +', q: 1 },
+  { a: 'breadboard', n: '미니 브레드보드', s: 'GND 레일만 씀', q: 1 },
+  { a: 'cap470', n: '전해 커패시터 470µF', s: '안 씀 — 보조배터리 구성에서 필요 없음', off: '안 씀' },
   { a: 'cap104', n: '세라믹 커패시터 0.1µF', s: '안 씀 — 지금 구성에서 필요 없음', off: '안 씀' },
   { a: 'res', n: '저항 4종', s: '안 씀 — 지금 구성에서 필요 없음', off: '안 씀' },
   { a: 'sonar', n: 'HC-SR04 초음파 센서', s: '지금은 안 담 — 저항이 생기면 추가', off: '안 담' },
@@ -194,7 +198,7 @@ const common = [
   { a: 'wire', n: '22AWG 전선', s: '안 씀 — 지금 구성에서 필요 없음', off: '안 씀' },
 ];
 const jumper = (ff) => ({ a: 'jumper', n: '점퍼선 3종', s: '위부터 수-수 · 수-암 · 암-암',
-  multi: [['수-수', 2], ['수-암', 3], ['암-암', ff]] });
+  multi: [['수-수', 1], ['수-암', 2], ['암-암', ff]] });
 
 const pages = {
   run: {
@@ -203,8 +207,8 @@ const pages = {
     sum: '도주차는 <b>3대</b>입니다. 이 장을 <b>3장 인쇄</b>해서 봉투마다 한 장씩 넣고, ☐에 체크하며 담으세요. 추격차와 다른 점은 차의 앞·뒤·왼쪽·오른쪽에 붙이는 <b>네오디뮴 자석 4개</b>이고, 센서(KY-024)는 <b>필요 없습니다</b>.',
     rows: [...common, jumper(10), { a: 'magnet', n: '네오디뮴 사각 자석', s: '20 × 10 × 5mm, N35. 두께(5mm) 방향 자화. 앞·뒤·왼·오른 면 가운데 1개씩', q: 4, role: true }],
     notes: [
-      '<b>점퍼선 개수:</b> 수-수 2 = 5V 레일 2 · 수-암 3 = ESP32 전원 2 + GPIO34→GND 1 · 암-암 10 = 모터 신호 6 + LED 4<br><b>자석:</b> 넓은 면(20×10)이 바깥을 보게, 높이는 추격차 센서 높이에 맞춤',
-      '<b>⚠ 자석 주의:</b> 서로 붙을 때 손가락이 끼일 수 있고 쉽게 깨집니다. 폰·카드에서 멀리 두세요. 예비 2개쯤 더 사 두세요.<br><b>따로 준비:</b> 인두·납, 멀티미터, 절연테이프 (홀더 이음 P0), 양면테이프 (홀더 2개 · 자석 고정)·글루건',
+      '<b>점퍼선 개수:</b> 수-수 1 = GND 레일 1 · 수-암 2 = ESP32 GND 1 + GPIO34→GND 1 · 암-암 10 = 모터 신호 6 + LED 4<br><b>자석:</b> 넓은 면(20×10)이 바깥을 보게, 높이는 추격차 센서 높이에 맞춤',
+      '<b>⚠ 자석 주의:</b> 서로 붙을 때 손가락이 끼일 수 있고 쉽게 깨집니다. 폰·카드에서 멀리 두세요. 예비 2개쯤 더 사 두세요.<br><b>따로 준비:</b> 인두·납, 양면테이프·고무줄 (홀더 · 보조배터리 · 자석 고정)·글루건',
     ],
   },
   chase: {
@@ -213,8 +217,8 @@ const pages = {
     sum: '추격차는 <b>1대</b>입니다. 이 장을 1장 인쇄해서 봉투에 넣고, ☐에 체크하며 담으세요. 도주차와 다른 점은 앞쪽 가운데의 <b>KY-024 홀 센서</b>와 센서용 <b>암-암 점퍼 3개</b>이고, 자석은 <b>필요 없습니다</b>.',
     rows: [...common, jumper(13), { a: 'ky024', n: 'KY-024 홀 센서 모듈', s: '차 앞쪽 끝 가운데, 감지면이 앞을 보게. 도주차 자석을 감지 (A0 핀 있는 것. KY-003 ✕)', q: 1, role: true }],
     notes: [
-      '<b>점퍼선 개수:</b> 수-수 2 = 5V 레일 2 · 수-암 3 = ESP32 전원 2 + GPIO34→GND 1 · 암-암 13 = 모터 신호 6 + LED 4 + <b>KY-024 3</b>',
-      '<b>⚠ KY-024는 3.3V로 켭니다</b> (ESP32 3V3 핀). D0 핀은 연결하지 않습니다.<br><b>따로 준비:</b> 인두·납, 멀티미터, 절연테이프 (홀더 이음 P0), 양면테이프 (홀더 2개 · 센서 고정)·글루건',
+      '<b>점퍼선 개수:</b> 수-수 1 = GND 레일 1 · 수-암 2 = ESP32 GND 1 + GPIO34→GND 1 · 암-암 13 = 모터 신호 6 + LED 4 + <b>KY-024 3</b>',
+      '<b>⚠ KY-024는 3.3V로 켭니다</b> (ESP32 3V3 핀). D0 핀은 연결하지 않습니다.<br><b>따로 준비:</b> 인두·납, 양면테이프·고무줄 (홀더 · 보조배터리 · 센서 고정)·글루건',
     ],
   },
 };
@@ -257,9 +261,7 @@ const COL = {
 const sw = (c) => `<span class="sw"><i style="background:${COL[c]}"></i>${c}</span>`;
 // [종류, 선 번호, 연결, 색, 추격차만]
 const WIRES = [
-  ['수-수', 'P3', 'L298N +5V → 브레드보드 5V 레일', '주황'],
   ['수-수', 'P4', 'L298N GND → 브레드보드 GND 레일', '검정'],
-  ['수-암', 'P5', '5V 레일 → ESP32 5V', '주황'],
   ['수-암', 'P6', 'GND 레일 → ESP32 GND', '검정'],
   ['수-암', 'S13', 'GPIO34 → GND 레일 (배터리 측정 안 함)', '검정'],
   ['암-암', 'S1', 'GPIO25 → L298N ENA', '갈색'],
@@ -310,11 +312,11 @@ document.getElementById('p-wire').innerHTML = `
           ${['수-수', '수-암', '암-암'].map((t) => `<tr class="sum"><td></td><td colspan="2">${t} 합계</td>
             <td class="n">${sumBy(t, 'chase')}</td><td class="n">${sumBy(t, 'run')}</td><td class="n tot">${sumBy(t, 'chase') + 3 * sumBy(t, 'run')}</td></tr>`).join('')}</tbody></table>
       <div class="rules"><b>색 규칙</b><br>
-        ${sw('주황')} = 5V · ${sw('검정')} = GND · ${sw('흰색')} = 3.3V<br>
+        ${sw('검정')} = GND · ${sw('흰색')} = 3.3V · ESP32 5V 핀은 비워 둠 (보조배터리가 USB로 켬)<br>
         모터 신호 S1~S6 = 갈 → 노 → 초 → 파 → 보 → 회 순서<br>
         LED = 핀 이름대로 (R 빨강 · G 초록 · B 파랑 · − 검정)<br>
         <b>⚠ GPIO34는 GND에 연결</b> — 배터리 + 선을 꽂으면 ESP32 고장<br>
-        <b>⚠ 흰색(3.3V)과 주황(5V)은 절대 바꾸지 마세요</b> — 추격차 KY-024에 5V가 들어가면 ESP32 핀이 망가질 수 있어요.<br>
+        <b>⚠ 흰색(3.3V) 선은 ESP32 5V 핀 · L298N +5V 단자 · 브레드보드 빨간 줄에 꽂지 마세요</b> — 추격차 KY-024에 5V가 들어가면 ESP32 핀이 망가질 수 있어요.<br>
         회색·흰색이 없으면 남는 색으로 바꿔도 되지만, 4대 모두 같게.</div>
     </div>
   </div>`;
